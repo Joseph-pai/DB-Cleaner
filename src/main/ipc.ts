@@ -1,35 +1,31 @@
-import { app, ipcMain } from 'electron'
-import { readdir, realpath, stat } from 'node:fs/promises'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { lstat, readdir, realpath, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { FileEntry, ReadDirResult, ScanRequest, SkippedItem } from '../shared/types'
+import { randomUUID } from 'node:crypto'
+import type {
+  DeleteRequest,
+  FileEntry,
+  MoveRequest,
+  OperationItemResult,
+  OperationLogEntry,
+  ReadDirResult,
+  ScanRequest,
+  SkippedItem
+} from '../shared/types'
 import { fileExtension } from '../shared/format'
+import { ensureAuthorized, ensureMutable } from './authorization'
 import { listDevices } from './devices'
+import {
+  createFolder,
+  deletePermanently,
+  moveItems,
+  quarantineItem,
+  restoreQuarantined
+} from './file-operations'
+import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
+import { isPathWithin, removeNestedPaths } from './path-guard'
 import { cancelAllScans, cancelScan, startScan } from './scan-manager'
-import { assertAbsolutePath, isPathWithin } from './path-guard'
-
-async function ensureAuthorized(target: string): Promise<string> {
-  assertAbsolutePath(target)
-  const devices = await listDevices()
-  if (devices.length === 0) throw new Error('無法取得任何儲存裝置')
-
-  let resolvedTarget = target
-  try {
-    resolvedTarget = await realpath(target)
-  } catch {
-    // 目標不存在時保留原始路徑，交由後續 fs 操作回報錯誤
-  }
-
-  for (const device of devices) {
-    let resolvedRoot = device.path
-    try {
-      resolvedRoot = await realpath(device.path)
-    } catch {
-      continue
-    }
-    if (isPathWithin(resolvedRoot, resolvedTarget)) return resolvedTarget
-  }
-  throw new Error(`未授權的路徑：${target}`)
-}
 
 async function readDirectory(target: string): Promise<ReadDirResult> {
   const resolved = await ensureAuthorized(target)
@@ -74,6 +70,48 @@ async function readDirectory(target: string): Promise<ReadDirResult> {
   return { path: resolved, entries, skipped }
 }
 
+async function itemSize(target: string): Promise<number | null> {
+  try {
+    const info = await lstat(target)
+    return info.isDirectory() ? null : info.size
+  } catch {
+    return null
+  }
+}
+
+async function deviceForPath(target: string) {
+  const devices = await listDevices()
+  return devices
+    .filter((device) => isPathWithin(device.path, target))
+    .sort((a, b) => b.path.length - a.path.length)[0]
+}
+
+function makeLog(
+  batchId: string,
+  action: OperationLogEntry['action'],
+  source: string,
+  result: OperationItemResult,
+  extra: Partial<OperationLogEntry> = {}
+): OperationLogEntry {
+  return {
+    id: randomUUID(),
+    batchId,
+    timestamp: Date.now(),
+    action,
+    source,
+    destination: result.destination,
+    size: null,
+    status:
+      result.status === 'success'
+        ? 'success'
+        : result.status === 'skipped'
+          ? 'skipped'
+          : 'failed',
+    message: result.message,
+    ...extra
+  }
+}
+
 export function registerIpc(): void {
   ipcMain.handle('app:info', () => ({
     platform: process.platform,
@@ -86,6 +124,169 @@ export function registerIpc(): void {
   ipcMain.handle('fs:read-dir', (_event, target: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')
     return readDirectory(target)
+  })
+
+  ipcMain.handle('dialog:choose-directory', async (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const options = {
+      title: '選擇目的地資料夾',
+      properties: ['openDirectory', 'createDirectory'] as ('openDirectory' | 'createDirectory')[]
+    }
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) return null
+    return ensureAuthorized(result.filePaths[0])
+  })
+
+  ipcMain.handle('fs:create-folder', async (_event, parent: unknown, name: unknown) => {
+    if (typeof parent !== 'string' || typeof name !== 'string') throw new Error('無效的新增資料夾參數')
+    const batchId = randomUUID()
+    let target = parent
+    try {
+      const resolvedParent = await ensureMutable(parent)
+      target = await createFolder(resolvedParent, name)
+      const result: OperationItemResult = { source: target, destination: target, status: 'success' }
+      await appendOperationLogs([makeLog(batchId, 'create-folder', target, result)]).catch(() => undefined)
+      return { batchId, action: 'create-folder' as const, results: [result] }
+    } catch (error) {
+      const result: OperationItemResult = { source: target, status: 'failed', message: (error as Error).message }
+      await appendOperationLogs([makeLog(batchId, 'create-folder', target, result)]).catch(() => undefined)
+      return { batchId, action: 'create-folder' as const, results: [result] }
+    }
+  })
+
+  ipcMain.handle('fs:move', async (_event, request: MoveRequest) => {
+    if (!request || !Array.isArray(request.sources) || request.sources.length === 0) {
+      throw new Error('移動來源不可為空')
+    }
+    if (request.conflict === 'overwrite' && !request.overwriteConfirmed) {
+      throw new Error('覆蓋同名項目需要額外確認')
+    }
+    const batchId = randomUUID()
+    const destination = await ensureMutable(request.destination)
+    const sources = removeNestedPaths(request.sources)
+    for (const source of sources) await ensureMutable(source)
+
+    const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
+    const results = await moveItems(sources, destination, request.conflict)
+    const logs = await Promise.all(
+      results.map(async (result) =>
+        makeLog(batchId, 'move', result.source, result, {
+          size: sizes.get(result.source) ?? null,
+          devicePath: (await deviceForPath(result.source))?.path
+        })
+      )
+    )
+    await appendOperationLogs(logs).catch(() => undefined)
+    return { batchId, action: 'move' as const, results }
+  })
+
+  ipcMain.handle('fs:delete', async (_event, request: DeleteRequest) => {
+    if (!request || !Array.isArray(request.paths) || request.paths.length === 0) {
+      throw new Error('刪除來源不可為空')
+    }
+    const batchId = randomUUID()
+    const paths = removeNestedPaths(request.paths)
+    for (const path of paths) await ensureMutable(path)
+
+    const results: OperationItemResult[] = []
+    const logs: OperationLogEntry[] = []
+    for (let index = 0; index < paths.length; index += 1) {
+      const source = paths[index]
+      const size = await itemSize(source)
+      const device = await deviceForPath(source)
+      const isExternal = Boolean(device && (device.removable || device.kind !== 'local'))
+
+      if (!isExternal) {
+        try {
+          const quarantinePath = await quarantineItem(source, quarantineRoot(), batchId, index)
+          const result: OperationItemResult = {
+            source,
+            destination: quarantinePath,
+            status: 'success',
+            message: '已移至 App 隔離區，可還原'
+          }
+          results.push(result)
+          logs.push(
+            makeLog(batchId, 'quarantine', source, result, { quarantinePath, size, devicePath: device?.path })
+          )
+        } catch (error) {
+          const result: OperationItemResult = { source, status: 'failed', message: (error as Error).message }
+          results.push(result)
+          logs.push(makeLog(batchId, 'quarantine', source, result, { size, devicePath: device?.path }))
+        }
+        continue
+      }
+
+      if (request.permanentConfirmed) {
+        try {
+          await deletePermanently(source)
+          const result: OperationItemResult = {
+            source,
+            status: 'success',
+            message: '已永久刪除，無法復原'
+          }
+          results.push(result)
+          logs.push(makeLog(batchId, 'permanent-delete', source, result, { size, devicePath: device?.path }))
+        } catch (error) {
+          const result: OperationItemResult = { source, status: 'failed', message: (error as Error).message }
+          results.push(result)
+          logs.push(makeLog(batchId, 'permanent-delete', source, result, { size, devicePath: device?.path }))
+        }
+        continue
+      }
+
+      try {
+        await shell.trashItem(source)
+        const result: OperationItemResult = { source, status: 'success', message: '已移至系統垃圾桶' }
+        results.push(result)
+        logs.push(makeLog(batchId, 'trash', source, result, { size, devicePath: device?.path }))
+      } catch (error) {
+        results.push({
+          source,
+          status: 'requires-permanent',
+          message: `無法移至系統垃圾桶：${(error as Error).message}`
+        })
+      }
+    }
+
+    await appendOperationLogs(logs).catch(() => undefined)
+    return { batchId, action: 'delete' as const, results }
+  })
+
+  ipcMain.handle('history:list', () => listOperationLogs())
+
+  ipcMain.handle('history:restore', async (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('無效的紀錄編號')
+    const entry = (await listOperationLogs()).find((item) => item.id === id)
+    if (!entry || entry.action !== 'quarantine' || entry.status !== 'success' || !entry.quarantinePath) {
+      throw new Error('此項目不可還原或已還原')
+    }
+    if (!isPathWithin(quarantineRoot(), entry.quarantinePath)) throw new Error('隔離區路徑無效')
+    await ensureMutable(entry.source)
+
+    const batchId = randomUUID()
+    const destination = await restoreQuarantined(entry.quarantinePath, entry.source)
+    await updateOperationLog(entry.id, { status: 'restored', destination })
+    const result: OperationItemResult = { source: entry.source, destination, status: 'success' }
+    await appendOperationLogs([
+      makeLog(batchId, 'restore', entry.source, result, {
+        quarantinePath: entry.quarantinePath,
+        size: entry.size,
+        devicePath: entry.devicePath
+      })
+    ]).catch(() => undefined)
+    return { batchId, action: 'restore' as const, results: [result] }
+  })
+
+  ipcMain.handle('history:open-trash', async (_event, devicePath: unknown) => {
+    if (process.platform === 'win32') {
+      await shell.openExternal('shell:RecycleBinFolder')
+      return ''
+    }
+    const root = typeof devicePath === 'string' ? await ensureAuthorized(devicePath) : '/'
+    const trashPath =
+      root === '/' ? join(homedir(), '.Trash') : join(root, '.Trashes', String(process.getuid?.() ?? 0))
+    return shell.openPath(trashPath)
   })
 
   ipcMain.handle('scan:start', async (event, request: ScanRequest) => {

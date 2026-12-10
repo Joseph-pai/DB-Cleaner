@@ -98,6 +98,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .btn:hover:not(:disabled) { background: #f5f7fb; border-color: #ccd3df; }
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: var(--blue-dark); }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.btn.danger:hover:not(:disabled) { background: #b93434; }
+.btn.danger-ghost { color: var(--red); border-color: #efcccc; background: #fff; }
 .btn.soft { background: var(--blue-soft); border-color: var(--blue-soft); color: var(--blue); }
 .btn.ghost { border-color: transparent; background: transparent; }
 .btn.small { height: 30px; padding: 0 10px; font-size: 13px; }
@@ -197,3 +200,40 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 
 .mode-placeholder { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); text-align: center; }
 .mode-placeholder strong { color: #465166; font-size: 17px; }
+
+/* Operation dialogs */
+.modal-backdrop { position: fixed; inset: 0; background: rgba(23, 32, 51, .3); display: grid; place-items: center; z-index: 50; }
+.modal-card { width: min(620px, calc(100vw - 80px)); max-height: calc(100vh - 100px); overflow-y: auto; background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 24px 60px rgba(22, 32, 51, .22); }
+.modal-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+.modal-heading strong { font-size: 18px; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.operation-summary { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 8px; background: #f6f8fb; color: #566175; margin-bottom: 14px; }
+.danger-text { color: var(--red); font-weight: 650; margin-left: auto; }
+.field { display: flex; flex-direction: column; gap: 7px; margin: 12px 0; color: #4d5a70; font-weight: 600; }
+.field input:not([type='radio']) { height: 38px; border: 1px solid var(--line); border-radius: 7px; padding: 0 10px; color: var(--ink); background: #fff; min-width: 0; }
+.destination-row { display: flex; gap: 8px; }
+.destination-row input { flex: 1; }
+.radio-group { display: flex; gap: 18px; font-weight: 500; }
+.radio-group label, .danger-confirm { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.radio-group input, .danger-confirm input { accent-color: var(--blue); width: 16px; height: 16px; }
+.danger-confirm { color: var(--red); font-size: 13px; line-height: 1.6; margin-top: 10px; }
+.delete-route-list, .operation-results { max-height: 210px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.delete-route-list > div, .operation-results > div { display: flex; align-items: center; gap: 8px; min-height: 38px; border-bottom: 1px solid #edf0f5; }
+.delete-route-list > div:last-child, .operation-results > div:last-child { border-bottom: 0; }
+.delete-route-list span:nth-child(2), .operation-results span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.delete-route-list small, .operation-results small { color: var(--muted); white-space: nowrap; }
+.permanent-box { border: 1px solid #efcccc; background: var(--red-soft); border-radius: 9px; padding: 12px; color: #96302e; }
+.permanent-box p { font-size: 13px; line-height: 1.6; margin: 7px 0; }
+.permanent-paths { max-height: 100px; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; }
+.modal-card .notice { margin: 12px 0 0; }
+
+/* History */
+.history-table th:nth-child(1) { width: 142px; }
+.history-table th:nth-child(2) { width: 112px; }
+.history-table th:nth-child(3) { width: auto; }
+.history-table th:nth-child(4) { width: 82px; }
+.history-table th:nth-child(5) { width: 78px; }
+.history-table th:nth-child(6) { width: 82px; }
+.history-table td { height: 60px; }
+.history-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-path small { display: block; color: #98a1b1; overflow: hidden; text-overflow: ellipsis; }

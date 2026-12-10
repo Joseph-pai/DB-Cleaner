@@ -12,6 +12,8 @@ import { formatBytes, formatDate, fileTypeLabel } from '../../shared/format'
 import { sortEntries } from '../../shared/sort'
 import { useAppStore } from './store'
 import { Icon, type IconName } from './components/Icon'
+import { HistoryView } from './components/HistoryView'
+import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
 
 interface LayoutState {
   leftWidth: number
@@ -273,7 +275,13 @@ function FileTable(): ReactElement {
   )
 }
 
-function Inspector(): ReactElement {
+function Inspector({
+  onMove,
+  onDelete
+}: {
+  onMove: (entry: FileEntry) => void
+  onDelete: (entry: FileEntry) => void
+}): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const icon = activeEntry ? entryIcon(activeEntry) : null
@@ -318,13 +326,13 @@ function Inspector(): ReactElement {
           <div className="inspect-section">
             <h3>操作</h3>
             <div className="inspect-actions">
-              <button className="btn" disabled title="Task 3 提供">
+              <button className="btn" onClick={() => onMove(activeEntry)}>
                 <Icon name="move" className="sm" />
                 移動到…
               </button>
-              <button className="btn" disabled title="Task 3 提供">
+              <button className="btn danger-ghost" onClick={() => onDelete(activeEntry)}>
                 <Icon name="trash" className="sm" />
-                移至垃圾桶
+                刪除…
               </button>
             </div>
           </div>
@@ -461,6 +469,9 @@ export default function App(): ReactElement {
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
   const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [mode, setMode] = useState<'browse' | 'history'>('browse')
+  const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
+  const [operationMessage, setOperationMessage] = useState('')
 
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
@@ -471,6 +482,7 @@ export default function App(): ReactElement {
   const scan = useAppStore((state) => state.scan)
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
+  const activeEntry = useAppStore((state) => state.activeEntry)
   const { init, refreshDevices, openDir, reloadDir, startScan, setSort, toggleOrder } = useAppStore.getState()
 
   useEffect(() => {
@@ -528,6 +540,8 @@ export default function App(): ReactElement {
   }
 
   const activeDevice = deviceForPath(devices, cwd)
+  const operationEntries =
+    selection.length > 0 ? entries.filter((entry) => selection.includes(entry.path)) : activeEntry ? [activeEntry] : []
   const crumbs = pathSegments(cwd, platform)
   const currentName = crumbs.length > 0 ? crumbs[crumbs.length - 1].label : cwd
   const workspaceClass = [
@@ -583,7 +597,7 @@ export default function App(): ReactElement {
         </div>
 
         <nav className="mode-tabs">
-          <button className="mode-tab active">
+          <button className={`mode-tab${mode === 'browse' ? ' active' : ''}`} onClick={() => setMode('browse')}>
             <Icon name="folder" className="sm" />
             檔案瀏覽與整理
           </button>
@@ -591,7 +605,7 @@ export default function App(): ReactElement {
             <Icon name="scan" className="sm" />
             重複檔案比對
           </button>
-          <button className="mode-tab" disabled title="Task 3 提供">
+          <button className={`mode-tab${mode === 'history' ? ' active' : ''}`} onClick={() => setMode('history')}>
             <Icon name="trash" className="sm" />
             清理紀錄
           </button>
@@ -634,6 +648,9 @@ export default function App(): ReactElement {
         />
 
         <main className="main-pane">
+          {mode === 'history' ? (
+            <HistoryView />
+          ) : (
           <section className="view">
             <div className="view-head">
               <div style={{ minWidth: 0 }}>
@@ -673,15 +690,23 @@ export default function App(): ReactElement {
             </div>
 
             <div className="toolbar">
-              <button className="btn" disabled title="Task 3 提供">
+              <button className="btn" disabled={!cwd} onClick={() => setOperation({ type: 'create-folder' })}>
                 <Icon name="plus" className="sm" />
                 新增資料夾
               </button>
-              <button className="btn" disabled title="Task 3 提供">
+              <button
+                className="btn"
+                disabled={operationEntries.length === 0}
+                onClick={() => setOperation({ type: 'move', entries: operationEntries })}
+              >
                 <Icon name="move" className="sm" />
                 移動
               </button>
-              <button className="btn" disabled title="Task 3 提供">
+              <button
+                className="btn danger-ghost"
+                disabled={operationEntries.length === 0}
+                onClick={() => setOperation({ type: 'delete', entries: operationEntries })}
+              >
                 <Icon name="trash" className="sm" />
                 刪除
               </button>
@@ -717,6 +742,7 @@ export default function App(): ReactElement {
               </button>
             </div>
 
+            {operationMessage ? <div className="notice">{operationMessage}</div> : null}
             {dirError ? <div className="notice error">{dirError}</div> : null}
 
             <div className="file-meta-bar">
@@ -727,6 +753,7 @@ export default function App(): ReactElement {
 
             <FileTable />
           </section>
+          )}
         </main>
 
         <div
@@ -747,7 +774,10 @@ export default function App(): ReactElement {
               <Icon name="panelRight" className="sm" />
             </button>
           </div>
-          <Inspector />
+          <Inspector
+            onMove={(entry) => setOperation({ type: 'move', entries: [entry] })}
+            onDelete={(entry) => setOperation({ type: 'delete', entries: [entry] })}
+          />
         </aside>
       </div>
 
@@ -756,6 +786,19 @@ export default function App(): ReactElement {
         collapsed={layout.playerCollapsed}
         onToggle={() => setLayout((prev) => ({ ...prev, playerCollapsed: !prev.playerCollapsed }))}
       />
+
+      {operation ? (
+        <OperationDialog
+          request={operation}
+          cwd={cwd}
+          devices={devices}
+          onClose={() => setOperation(null)}
+          onCompleted={(message) => {
+            setOperationMessage(message)
+            void reloadDir()
+          }}
+        />
+      ) : null}
 
       {infoOpen ? (
         <div
@@ -789,9 +832,9 @@ export default function App(): ReactElement {
               本工具用於整理本機與外接裝置的檔案，並在後續版本提供安全的重複檔案比對與清理流程。
               <br />
               <br />
-              目前版本（Task 2）已完成：裝置偵測、目錄樹瀏覽、非同步掃描與多維度排序。
+              目前版本已完成 Task 1–3：裝置偵測、目錄瀏覽、非同步掃描、排序、新增／移動／刪除與清理紀錄。
               <br />
-              移動、刪除、防誤刪與清理紀錄將於 Task 3 提供；重複比對於 Task 4 提供。
+              本機刪除會進入 App 隔離區，可完整還原；外接裝置優先使用系統垃圾桶。重複比對將於 Task 4 提供。
             </p>
           </div>
         </div>

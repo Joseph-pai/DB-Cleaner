@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  DeleteRequest,
   DeviceInfo,
+  MoveRequest,
+  OperationBatchResult,
+  OperationLogEntry,
   ReadDirResult,
   ScanErrorPayload,
   ScanProgress,
@@ -26,6 +30,15 @@ const api = {
   }>,
   listDevices: () => ipcRenderer.invoke('devices:list') as Promise<DeviceInfo[]>,
   readDir: (target: string) => ipcRenderer.invoke('fs:read-dir', target) as Promise<ReadDirResult>,
+  chooseDirectory: () => ipcRenderer.invoke('dialog:choose-directory') as Promise<string | null>,
+  createFolder: (parent: string, name: string) =>
+    ipcRenderer.invoke('fs:create-folder', parent, name) as Promise<OperationBatchResult>,
+  moveItems: (request: MoveRequest) => ipcRenderer.invoke('fs:move', request) as Promise<OperationBatchResult>,
+  deleteItems: (request: DeleteRequest) =>
+    ipcRenderer.invoke('fs:delete', request) as Promise<OperationBatchResult>,
+  listOperationLogs: () => ipcRenderer.invoke('history:list') as Promise<OperationLogEntry[]>,
+  restoreOperation: (id: string) => ipcRenderer.invoke('history:restore', id) as Promise<OperationBatchResult>,
+  openSystemTrash: (devicePath?: string) => ipcRenderer.invoke('history:open-trash', devicePath) as Promise<string>,
   startScan: (request: ScanRequest) => ipcRenderer.invoke('scan:start', request) as Promise<string>,
   cancelScan: (jobId: string) => ipcRenderer.invoke('scan:cancel', jobId) as Promise<boolean>,
   onScanProgress: (callback: (progress: ScanProgress) => void) => subscribe('scan:progress', callback),
