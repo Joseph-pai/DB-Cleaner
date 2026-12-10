@@ -1,0 +1,801 @@
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement
+} from 'react'
+import type { DeviceInfo, FileEntry, SortKey } from '../../shared/types'
+import { formatBytes, formatDate, fileTypeLabel } from '../../shared/format'
+import { sortEntries } from '../../shared/sort'
+import { useAppStore } from './store'
+import { Icon, type IconName } from './components/Icon'
+
+interface LayoutState {
+  leftWidth: number
+  rightWidth: number
+  leftCollapsed: boolean
+  rightCollapsed: boolean
+  playerCollapsed: boolean
+}
+
+const LAYOUT_KEY = 'db-cleaner:layout'
+const DEFAULT_LAYOUT: LayoutState = {
+  leftWidth: 268,
+  rightWidth: 330,
+  leftCollapsed: false,
+  rightCollapsed: false,
+  playerCollapsed: true
+}
+
+function loadLayout(): LayoutState {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY)
+    if (!raw) return DEFAULT_LAYOUT
+    return { ...DEFAULT_LAYOUT, ...(JSON.parse(raw) as Partial<LayoutState>) }
+  } catch {
+    return DEFAULT_LAYOUT
+  }
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp', 'svg', 'tif', 'tiff'])
+const AUDIO_EXT = new Set(['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac', 'aiff'])
+const VIDEO_EXT = new Set(['mp4', 'mov', 'mkv', 'avi', 'webm', 'wmv'])
+
+function entryIcon(entry: FileEntry): { name: IconName; className: string } {
+  if (entry.isDirectory) return { name: 'folder', className: 'folder' }
+  if (IMAGE_EXT.has(entry.ext)) return { name: 'image', className: 'image' }
+  if (AUDIO_EXT.has(entry.ext)) return { name: 'music', className: 'audio' }
+  if (VIDEO_EXT.has(entry.ext)) return { name: 'video', className: 'video' }
+  return { name: 'file', className: '' }
+}
+
+function pathSegments(cwd: string, platform: string): { label: string; path: string }[] {
+  if (!cwd) return []
+  if (platform === 'win32') {
+    const parts = cwd.split('\\').filter(Boolean)
+    const crumbs: { label: string; path: string }[] = []
+    let current = ''
+    for (const part of parts) {
+      current = current ? `${current}\\${part}` : `${part}\\`
+      crumbs.push({ label: part, path: current })
+    }
+    return crumbs
+  }
+  const parts = cwd.split('/').filter(Boolean)
+  if (parts.length === 0) return [{ label: '/', path: '/' }]
+  const crumbs = [{ label: '/', path: '/' }]
+  let current = ''
+  for (const part of parts) {
+    current = `${current}/${part}`
+    crumbs.push({ label: part, path: current })
+  }
+  return crumbs
+}
+
+function deviceForPath(devices: DeviceInfo[], cwd: string): DeviceInfo | undefined {
+  return devices
+    .filter((device) => cwd === device.path || cwd.startsWith(device.path.endsWith('/') || device.path.endsWith('\\') ? device.path : `${device.path}/`) || cwd.startsWith(`${device.path}\\`))
+    .sort((a, b) => b.path.length - a.path.length)[0]
+}
+
+function TreeRow({
+  entry,
+  depth,
+  badge
+}: {
+  entry: FileEntry
+  depth: number
+  badge?: string
+}): ReactElement {
+  const expanded = useAppStore((state) => Boolean(state.expanded[entry.path]))
+  const children = useAppStore((state) => state.children[entry.path])
+  const loading = useAppStore((state) => state.loadingChildren.includes(entry.path))
+  const active = useAppStore((state) => state.activeEntry?.path === entry.path)
+  const checked = useAppStore((state) => state.selection.includes(entry.path))
+  const { toggleExpand, openDir, setActive, toggleChecked } = useAppStore.getState()
+
+  return (
+    <div>
+      <div
+        className={`tree-row${expanded ? ' expanded' : ''}${active ? ' active' : ''}`}
+        style={{ paddingLeft: 4 + depth * 16 }}
+      >
+        <button
+          className={`tree-toggle${children && children.length === 0 && expanded ? ' empty' : ''}`}
+          onClick={() => void toggleExpand(entry.path)}
+          aria-label={expanded ? '收合' : '展開'}
+        >
+          <Icon name="chevron" className="sm" />
+        </button>
+        <input
+          type="checkbox"
+          className="tree-check"
+          checked={checked}
+          onChange={() => toggleChecked(entry.path)}
+          aria-label={`選取 ${entry.name}`}
+        />
+        <button
+          className="tree-label"
+          onClick={() => {
+            void openDir(entry.path).then(() => setActive(entry))
+            if (!expanded) void toggleExpand(entry.path)
+          }}
+          title={entry.path}
+        >
+          <Icon name="folder" />
+          <span>{entry.name}</span>
+          {badge ? <span className="badge gray">{badge}</span> : null}
+        </button>
+      </div>
+      {expanded ? (
+        <div className="tree-children">
+          {loading ? <div className="tree-loading">載入中…</div> : null}
+          {!loading && children && children.length === 0 ? <div className="tree-empty">沒有子資料夾</div> : null}
+          {(children ?? []).map((child) => (
+            <TreeRow key={child.path} entry={child} depth={0} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function DeviceTree(): ReactElement {
+  const devices = useAppStore((state) => state.devices)
+  const devicesLoading = useAppStore((state) => state.devicesLoading)
+
+  const deviceEntry = (device: DeviceInfo): FileEntry => ({
+    name: device.name,
+    path: device.path,
+    isDirectory: true,
+    size: device.totalBytes,
+    mtime: 0,
+    ext: ''
+  })
+
+  return (
+    <div className="tree-scroll">
+      {devicesLoading ? <div className="tree-loading">偵測裝置中…</div> : null}
+      {!devicesLoading && devices.length === 0 ? <div className="tree-empty">未偵測到可用裝置</div> : null}
+      {devices.map((device) => (
+        <TreeRow
+          key={device.path}
+          entry={deviceEntry(device)}
+          depth={0}
+          badge={device.removable ? '外接' : undefined}
+        />
+      ))}
+    </div>
+  )
+}
+
+function FileTable(): ReactElement {
+  const entries = useAppStore((state) => state.entries)
+  const sort = useAppStore((state) => state.sort)
+  const activeEntry = useAppStore((state) => state.activeEntry)
+  const selection = useAppStore((state) => state.selection)
+  const folderSizes = useAppStore((state) => state.folderSizes)
+  const loading = useAppStore((state) => state.loadingDir)
+  const { openDir, setActive, toggleChecked, setSort } = useAppStore.getState()
+
+  const sorted = useMemo(() => sortEntries(entries, sort.key, sort.order), [entries, sort])
+
+  const header = (key: SortKey, label: string, sortable = true) => (
+    <th
+      className={sortable ? 'sortable' : undefined}
+      onClick={sortable ? () => setSort(key) : undefined}
+      aria-sort={sort.key === key ? (sort.order === 'asc' ? 'ascending' : 'descending') : 'none'}
+    >
+      {label}
+      {sort.key === key ? (sort.order === 'asc' ? ' ↑' : ' ↓') : null}
+    </th>
+  )
+
+  if (loading) {
+    return (
+      <div className="empty-state">
+        <Icon name="refresh" />
+        <strong>正在讀取目錄…</strong>
+      </div>
+    )
+  }
+
+  if (sorted.length === 0) {
+    return (
+      <div className="empty-state">
+        <Icon name="folder" />
+        <strong>這個資料夾沒有項目</strong>
+        <span>可能為空，或內容受到權限限制</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="file-container">
+      <table className="file-table">
+        <thead>
+          <tr>
+            <th />
+            {header('name', '名稱')}
+            {header('size', '大小')}
+            {header('mtime', '修改時間')}
+            {header('type', '類型')}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((entry) => {
+            const icon = entryIcon(entry)
+            const checked = selection.includes(entry.path)
+            const isActive = activeEntry?.path === entry.path
+            const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
+            return (
+              <tr
+                key={entry.path}
+                className={`file-row${checked ? ' selected' : ''}${isActive ? ' active' : ''}`}
+                onClick={() => setActive(entry)}
+                onDoubleClick={() => {
+                  if (entry.isDirectory) void openDir(entry.path)
+                }}
+              >
+                <td onClick={(event) => event.stopPropagation()}>
+                  <input
+                    type="checkbox"
+                    className="table-check"
+                    checked={checked}
+                    onChange={() => toggleChecked(entry.path)}
+                    aria-label={`選取 ${entry.name}`}
+                  />
+                </td>
+                <td>
+                  <div className="file-name">
+                    <span className={`file-icon ${icon.className}`}>
+                      <Icon name={icon.name} />
+                    </span>
+                    <span title={entry.path}>{entry.name}</span>
+                  </div>
+                </td>
+                <td>{formatBytes(size)}</td>
+                <td>{formatDate(entry.mtime)}</td>
+                <td>{fileTypeLabel(entry)}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function Inspector(): ReactElement {
+  const activeEntry = useAppStore((state) => state.activeEntry)
+  const folderSizes = useAppStore((state) => state.folderSizes)
+  const icon = activeEntry ? entryIcon(activeEntry) : null
+
+  return (
+    <>
+      {!activeEntry ? (
+        <div className="inspect-section">
+          <p className="empty-hint">從左側目錄或中央列表選擇一個項目，這裡會顯示完整路徑、大小與修改時間。</p>
+        </div>
+      ) : (
+        <>
+          <div className="inspect-section">
+            <div className="inspect-title">
+              <span className={`file-icon ${icon?.className ?? ''}`}>
+                <Icon name={icon?.name ?? 'file'} />
+              </span>
+              <strong>{activeEntry.name}</strong>
+            </div>
+            <div className="preview-box">
+              <Icon name={activeEntry.isDirectory ? 'folder' : icon?.name ?? 'file'} className="lg" />
+              <span>{activeEntry.isDirectory ? '資料夾' : '預覽將於 Task 5 提供'}</span>
+            </div>
+          </div>
+          <div className="inspect-section">
+            <h3>基本資訊</h3>
+            <dl className="meta-list">
+              <dt>完整路徑</dt>
+              <dd>{activeEntry.path}</dd>
+              <dt>類型</dt>
+              <dd>{fileTypeLabel(activeEntry)}</dd>
+              <dt>大小</dt>
+              <dd>
+                {activeEntry.isDirectory
+                  ? formatBytes(folderSizes[activeEntry.path])
+                  : formatBytes(activeEntry.size)}
+              </dd>
+              <dt>修改時間</dt>
+              <dd>{formatDate(activeEntry.mtime)}</dd>
+            </dl>
+          </div>
+          <div className="inspect-section">
+            <h3>操作</h3>
+            <div className="inspect-actions">
+              <button className="btn" disabled title="Task 3 提供">
+                <Icon name="move" className="sm" />
+                移動到…
+              </button>
+              <button className="btn" disabled title="Task 3 提供">
+                <Icon name="trash" className="sm" />
+                移至垃圾桶
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+function StatusBar(): ReactElement {
+  const scan = useAppStore((state) => state.scan)
+  const entries = useAppStore((state) => state.entries)
+  const selection = useAppStore((state) => state.selection)
+  const skippedCount = useAppStore((state) => state.skippedCount)
+  const folderSizes = useAppStore((state) => state.folderSizes)
+  const cancelScan = useAppStore((state) => state.cancelScan)
+
+  const selectedBytes = useMemo(() => {
+    return entries
+      .filter((entry) => selection.includes(entry.path))
+      .reduce((total, entry) => total + (entry.size ?? folderSizes[entry.path] ?? 0), 0)
+  }, [entries, selection, folderSizes])
+
+  return (
+    <div className="statusbar">
+      {scan.status === 'running' ? (
+        <>
+          <span className="status-dot running" />
+          <div className="scan-progress">
+            <div className="scan-track">
+              <div className="scan-fill indeterminate" />
+            </div>
+            <span>
+              掃描中 · {scan.progress?.files.toLocaleString() ?? 0} 個檔案 ·{' '}
+              {formatBytes(scan.progress?.bytes ?? 0)}
+            </span>
+            <button className="btn small" onClick={() => void cancelScan()}>
+              取消
+            </button>
+          </div>
+        </>
+      ) : scan.status === 'done' && scan.result ? (
+        <>
+          <span className="status-dot done" />
+          <span>
+            掃描完成：{scan.result.files.toLocaleString()} 個檔案 · {scan.result.folders.toLocaleString()} 個資料夾 ·{' '}
+            {formatBytes(scan.result.bytes)} · {Math.round(scan.result.durationMs)} ms
+          </span>
+          {scan.result.skipped.length > 0 ? (
+            <span
+              className="badge amber"
+              title={scan.result.skipped
+                .slice(0, 8)
+                .map((item) => `${item.path}（${item.reason}）`)
+                .join('\n')}
+            >
+              略過 {scan.result.skipped.length} 項
+            </span>
+          ) : null}
+        </>
+      ) : scan.status === 'error' ? (
+        <>
+          <span className="status-dot error" />
+          <span>掃描失敗：{scan.error}</span>
+        </>
+      ) : (
+        <>
+          <span className="status-dot" />
+          <span>就緒</span>
+        </>
+      )}
+
+      <span className="spacer" />
+      {skippedCount > 0 ? <span>此目錄有 {skippedCount} 項無法讀取</span> : null}
+      <span>已選 {selection.length} 項</span>
+      <span>選取容量 {selection.length > 0 ? formatBytes(selectedBytes) : '—'}</span>
+    </div>
+  )
+}
+
+function PlayerBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }): ReactElement {
+  return (
+    <div className={`player-bar${collapsed ? ' collapsed' : ''}`}>
+      <div className="player-info">
+        <span className="player-cover">
+          <Icon name="music" />
+        </span>
+        {!collapsed ? (
+          <div>
+            <div style={{ color: '#465166', fontWeight: 600 }}>音樂試聽</div>
+            <div style={{ color: '#98a1b1' }}>Task 5 提供播放器</div>
+          </div>
+        ) : (
+          <span style={{ color: '#98a1b1' }}>音樂試聽（Task 5）</span>
+        )}
+      </div>
+      {!collapsed ? (
+        <>
+          <div className="player-controls">
+            <button className="icon-btn" disabled>
+              <Icon name="prev" />
+            </button>
+            <button className="icon-btn" disabled>
+              <Icon name="play" />
+            </button>
+            <button className="icon-btn" disabled>
+              <Icon name="next" />
+            </button>
+          </div>
+          <div className="player-track">
+            <span className="player-time">00:00</span>
+            <div className="player-seek">
+              <div />
+            </div>
+            <span className="player-time">00:00</span>
+          </div>
+          <Icon name="volume" />
+        </>
+      ) : null}
+      <button
+        className="icon-btn"
+        onClick={onToggle}
+        title={collapsed ? '展開播放器' : '收合播放器'}
+        style={{ marginLeft: 'auto' }}
+      >
+        <Icon name={collapsed ? 'collapseUp' : 'collapseDown'} className="sm" />
+      </button>
+    </div>
+  )
+}
+
+export default function App(): ReactElement {
+  const [layout, setLayout] = useState<LayoutState>(loadLayout)
+  const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
+  const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
+  const [infoOpen, setInfoOpen] = useState(false)
+
+  const platform = useAppStore((state) => state.platform)
+  const devices = useAppStore((state) => state.devices)
+  const cwd = useAppStore((state) => state.cwd)
+  const dirError = useAppStore((state) => state.dirError)
+  const loadingDir = useAppStore((state) => state.loadingDir)
+  const sort = useAppStore((state) => state.sort)
+  const scan = useAppStore((state) => state.scan)
+  const entries = useAppStore((state) => state.entries)
+  const selection = useAppStore((state) => state.selection)
+  const { init, refreshDevices, openDir, reloadDir, startScan, setSort, toggleOrder } = useAppStore.getState()
+
+  useEffect(() => {
+    void init()
+  }, [init])
+
+  useEffect(() => {
+    localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
+  }, [layout])
+
+  useEffect(() => {
+    const offProgress = window.api.onScanProgress((progress) => useAppStore.getState().handleScanProgress(progress))
+    const offDone = window.api.onScanDone((result) => useAppStore.getState().handleScanDone(result))
+    const offError = window.api.onScanError((payload) =>
+      useAppStore.getState().handleScanError(payload.jobId, payload.message)
+    )
+    const offCancelled = window.api.onScanCancelled((jobId) => useAppStore.getState().handleScanCancelled(jobId))
+    return () => {
+      offProgress()
+      offDone()
+      offError()
+      offCancelled()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!dragging) return
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag) return
+      const delta = event.clientX - drag.startX
+      const width = clamp(drag.startWidth + (drag.side === 'left' ? delta : -delta), 190, 520)
+      setLayout((prev) => ({ ...prev, [drag.side === 'left' ? 'leftWidth' : 'rightWidth']: width }))
+    }
+    const onUp = () => {
+      dragRef.current = null
+      setDragging(null)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+  }, [dragging])
+
+  const startDrag = (side: 'left' | 'right') => (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    dragRef.current = {
+      side,
+      startX: event.clientX,
+      startWidth: side === 'left' ? layout.leftWidth : layout.rightWidth
+    }
+    setDragging(side)
+  }
+
+  const activeDevice = deviceForPath(devices, cwd)
+  const crumbs = pathSegments(cwd, platform)
+  const currentName = crumbs.length > 0 ? crumbs[crumbs.length - 1].label : cwd
+  const workspaceClass = [
+    'workspace',
+    layout.leftCollapsed ? 'left-collapsed' : '',
+    layout.rightCollapsed ? 'right-collapsed' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <div
+      className="app"
+      style={
+        {
+          '--left-w': `${layout.leftWidth}px`,
+          '--right-w': `${layout.rightWidth}px`
+        } as CSSProperties
+      }
+    >
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">DB</div>
+          <div>
+            <div className="brand-name">DB-Cleaner</div>
+            <div className="brand-sub">本機與外接裝置整理</div>
+          </div>
+        </div>
+
+        <div className="device-picker">
+          <Icon name="drive" className="sm" />
+          <select
+            value={activeDevice?.path ?? ''}
+            onChange={(event) => {
+              const device = devices.find((item) => item.path === event.target.value)
+              if (device) {
+                void openDir(device.path).then(() => {
+                  const state = useAppStore.getState()
+                  if (!state.expanded[device.path]) void state.toggleExpand(device.path)
+                })
+              }
+            }}
+          >
+            {devices.map((device) => (
+              <option key={device.path} value={device.path}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+          <button className="icon-btn" title="重新偵測裝置" onClick={() => void refreshDevices()}>
+            <Icon name="refresh" className="sm" />
+          </button>
+        </div>
+
+        <nav className="mode-tabs">
+          <button className="mode-tab active">
+            <Icon name="folder" className="sm" />
+            檔案瀏覽與整理
+          </button>
+          <button className="mode-tab" disabled title="Task 4 提供">
+            <Icon name="scan" className="sm" />
+            重複檔案比對
+          </button>
+          <button className="mode-tab" disabled title="Task 3 提供">
+            <Icon name="trash" className="sm" />
+            清理紀錄
+          </button>
+        </nav>
+
+        <div className="top-actions">
+          <button className="icon-btn" title="說明" onClick={() => setInfoOpen(true)}>
+            <Icon name="info" />
+          </button>
+          <button className="icon-btn" title="設定（後續提供）" disabled>
+            <Icon name="settings" />
+          </button>
+        </div>
+      </header>
+
+      <div className={workspaceClass}>
+        <aside className="sidebar">
+          <div className="panel-heading">
+            <span>
+              裝置與目錄 <small>本機・外接</small>
+            </span>
+            <div className="head-actions">
+              <button
+                className="icon-btn"
+                title="收合左側面板"
+                onClick={() => setLayout((prev) => ({ ...prev, leftCollapsed: true }))}
+              >
+                <Icon name="panelLeft" className="sm" />
+              </button>
+            </div>
+          </div>
+          <DeviceTree />
+        </aside>
+
+        <div
+          className={`drag-handle${dragging === 'left' ? ' dragging' : ''}`}
+          onPointerDown={startDrag('left')}
+          role="separator"
+          aria-orientation="vertical"
+        />
+
+        <main className="main-pane">
+          <section className="view">
+            <div className="view-head">
+              <div style={{ minWidth: 0 }}>
+                <div className="eyebrow">檔案瀏覽與整理</div>
+                <h1 className="view-title" title={cwd}>
+                  {currentName || '未選擇資料夾'}
+                </h1>
+                <div className="breadcrumb">
+                  {crumbs.map((crumb, index) => (
+                    <span key={crumb.path} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      {index > 0 ? <span className="sep">/</span> : null}
+                      <button onClick={() => void openDir(crumb.path)}>{crumb.label}</button>
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="head-actions">
+                {layout.leftCollapsed ? (
+                  <button
+                    className="btn small"
+                    onClick={() => setLayout((prev) => ({ ...prev, leftCollapsed: false }))}
+                  >
+                    <Icon name="panelLeft" className="sm" />
+                    裝置面板
+                  </button>
+                ) : null}
+                {layout.rightCollapsed ? (
+                  <button
+                    className="btn small"
+                    onClick={() => setLayout((prev) => ({ ...prev, rightCollapsed: false }))}
+                  >
+                    <Icon name="panelRight" className="sm" />
+                    詳細資訊
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="toolbar">
+              <button className="btn" disabled title="Task 3 提供">
+                <Icon name="plus" className="sm" />
+                新增資料夾
+              </button>
+              <button className="btn" disabled title="Task 3 提供">
+                <Icon name="move" className="sm" />
+                移動
+              </button>
+              <button className="btn" disabled title="Task 3 提供">
+                <Icon name="trash" className="sm" />
+                刪除
+              </button>
+              <span className="toolbar-sep" />
+              <button
+                className="btn soft"
+                onClick={() => void startScan()}
+                disabled={!cwd || scan.status === 'running'}
+                title="遞迴計算資料夾大小並回報略過項目"
+              >
+                <Icon name="scan" className="sm" />
+                掃描此資料夾
+              </button>
+              <button className="btn" onClick={() => void reloadDir()} disabled={loadingDir || !cwd}>
+                <Icon name="refresh" className="sm" />
+                重新整理
+              </button>
+              <span className="toolbar-spacer" />
+              <select
+                className="compact-select"
+                value={sort.key}
+                onChange={(event) => setSort(event.target.value as SortKey)}
+                aria-label="排序欄位"
+              >
+                <option value="name">名稱</option>
+                <option value="size">大小</option>
+                <option value="mtime">修改時間</option>
+                <option value="type">類型</option>
+              </select>
+              <button className="btn" onClick={toggleOrder} title={sort.order === 'asc' ? '目前升冪' : '目前降冪'}>
+                <Icon name={sort.order === 'asc' ? 'asc' : 'desc'} className="sm" />
+                {sort.order === 'asc' ? '升冪' : '降冪'}
+              </button>
+            </div>
+
+            {dirError ? <div className="notice error">{dirError}</div> : null}
+
+            <div className="file-meta-bar">
+              <strong>{entries.length.toLocaleString()}</strong> 個項目
+              <span>·</span>
+              <span>選取 {selection.length} 項</span>
+            </div>
+
+            <FileTable />
+          </section>
+        </main>
+
+        <div
+          className={`drag-handle${dragging === 'right' ? ' dragging' : ''}`}
+          onPointerDown={startDrag('right')}
+          role="separator"
+          aria-orientation="vertical"
+        />
+
+        <aside className="inspector">
+          <div className="panel-heading">
+            <span>詳細資訊</span>
+            <button
+              className="icon-btn"
+              title="收合右側面板"
+              onClick={() => setLayout((prev) => ({ ...prev, rightCollapsed: true }))}
+            >
+              <Icon name="panelRight" className="sm" />
+            </button>
+          </div>
+          <Inspector />
+        </aside>
+      </div>
+
+      <StatusBar />
+      <PlayerBar
+        collapsed={layout.playerCollapsed}
+        onToggle={() => setLayout((prev) => ({ ...prev, playerCollapsed: !prev.playerCollapsed }))}
+      />
+
+      {infoOpen ? (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(23,32,51,.28)',
+            display: 'grid',
+            placeItems: 'center',
+            zIndex: 50
+          }}
+          onClick={() => setInfoOpen(false)}
+        >
+          <div
+            style={{
+              width: 520,
+              background: '#fff',
+              borderRadius: 14,
+              padding: '22px 24px',
+              boxShadow: '0 24px 60px rgba(22,32,51,.22)'
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <strong style={{ fontSize: 17 }}>關於 DB-Cleaner</strong>
+              <button className="icon-btn" onClick={() => setInfoOpen(false)} aria-label="關閉">
+                <Icon name="x" className="sm" />
+              </button>
+            </div>
+            <p className="empty-hint" style={{ margin: 0 }}>
+              本工具用於整理本機與外接裝置的檔案，並在後續版本提供安全的重複檔案比對與清理流程。
+              <br />
+              <br />
+              目前版本（Task 2）已完成：裝置偵測、目錄樹瀏覽、非同步掃描與多維度排序。
+              <br />
+              移動、刪除、防誤刪與清理紀錄將於 Task 3 提供；重複比對於 Task 4 提供。
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

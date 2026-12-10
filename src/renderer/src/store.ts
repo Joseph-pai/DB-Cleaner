@@ -1,0 +1,205 @@
+import { create } from 'zustand'
+import type { DeviceInfo, FileEntry, ScanProgress, ScanResult, SortKey, SortOrder } from '../../shared/types'
+import { DEFAULT_EXCLUSIONS } from '../../shared/exclusions'
+import { sortEntries } from '../../shared/sort'
+
+export interface ScanState {
+  status: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
+  jobId: string | null
+  progress: ScanProgress | null
+  result: ScanResult | null
+  error: string | null
+}
+
+interface AppState {
+  platform: string
+  homeDir: string
+  devices: DeviceInfo[]
+  devicesLoading: boolean
+  cwd: string
+  entries: FileEntry[]
+  skippedCount: number
+  loadingDir: boolean
+  dirError: string | null
+  sort: { key: SortKey; order: SortOrder }
+  expanded: Record<string, boolean>
+  children: Record<string, FileEntry[] | undefined>
+  loadingChildren: string[]
+  activeEntry: FileEntry | null
+  selection: string[]
+  folderSizes: Record<string, number>
+  scan: ScanState
+  init: () => Promise<void>
+  refreshDevices: () => Promise<void>
+  openDir: (path: string) => Promise<void>
+  reloadDir: () => Promise<void>
+  toggleExpand: (path: string) => Promise<void>
+  setSort: (key: SortKey) => void
+  toggleOrder: () => void
+  setActive: (entry: FileEntry | null) => void
+  toggleChecked: (path: string) => void
+  startScan: (path?: string) => Promise<void>
+  cancelScan: () => Promise<void>
+  handleScanProgress: (progress: ScanProgress) => void
+  handleScanDone: (result: ScanResult) => void
+  handleScanError: (jobId: string, message: string) => void
+  handleScanCancelled: (jobId: string) => void
+}
+
+async function loadDirectoryChildren(path: string): Promise<FileEntry[]> {
+  const result = await window.api.readDir(path)
+  const directories = result.entries.filter((entry) => entry.isDirectory)
+  return sortEntries(directories, 'name', 'asc')
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  platform: 'darwin',
+  homeDir: '',
+  devices: [],
+  devicesLoading: true,
+  cwd: '',
+  entries: [],
+  skippedCount: 0,
+  loadingDir: false,
+  dirError: null,
+  sort: { key: 'name', order: 'asc' },
+  expanded: {},
+  children: {},
+  loadingChildren: [],
+  activeEntry: null,
+  selection: [],
+  folderSizes: {},
+  scan: { status: 'idle', jobId: null, progress: null, result: null, error: null },
+
+  async init() {
+    try {
+      const [info, devices] = await Promise.all([window.api.appInfo(), window.api.listDevices()])
+      set({ platform: info.platform, homeDir: info.homeDir, devices, devicesLoading: false })
+      const first = devices[0]
+      if (first) {
+        await get().openDir(first.path)
+        await get().toggleExpand(first.path)
+      }
+    } catch (error) {
+      set({ devicesLoading: false, dirError: (error as Error).message })
+    }
+  },
+
+  async refreshDevices() {
+    set({ devicesLoading: true })
+    try {
+      const devices = await window.api.listDevices()
+      set({ devices, devicesLoading: false })
+    } catch (error) {
+      set({ devicesLoading: false, dirError: (error as Error).message })
+    }
+  },
+
+  async openDir(path) {
+    set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null })
+    try {
+      const result = await window.api.readDir(path)
+      set({ entries: result.entries, skippedCount: result.skipped.length, loadingDir: false })
+    } catch (error) {
+      set({ entries: [], loadingDir: false, dirError: (error as Error).message })
+    }
+  },
+
+  async reloadDir() {
+    const { cwd } = get()
+    if (!cwd) return
+    set((state) => ({ children: { ...state.children, [cwd]: undefined } }))
+    await get().openDir(cwd)
+  },
+
+  async toggleExpand(path) {
+    const isExpanded = Boolean(get().expanded[path])
+    set((state) => ({ expanded: { ...state.expanded, [path]: !isExpanded } }))
+    if (isExpanded) return
+    if (get().children[path]) return
+    set((state) => ({ loadingChildren: [...state.loadingChildren, path] }))
+    try {
+      const directories = await loadDirectoryChildren(path)
+      set((state) => ({ children: { ...state.children, [path]: directories } }))
+    } catch {
+      set((state) => ({ children: { ...state.children, [path]: [] } }))
+    } finally {
+      set((state) => ({ loadingChildren: state.loadingChildren.filter((item) => item !== path) }))
+    }
+  },
+
+  setSort(key) {
+    const { sort } = get()
+    if (sort.key === key) {
+      set({ sort: { key, order: sort.order === 'asc' ? 'desc' : 'asc' } })
+    } else {
+      set({ sort: { key, order: 'asc' } })
+    }
+  },
+
+  toggleOrder() {
+    const { sort } = get()
+    set({ sort: { key: sort.key, order: sort.order === 'asc' ? 'desc' : 'asc' } })
+  },
+
+  setActive(entry) {
+    set({ activeEntry: entry })
+  },
+
+  toggleChecked(path) {
+    set((state) => ({
+      selection: state.selection.includes(path)
+        ? state.selection.filter((item) => item !== path)
+        : [...state.selection, path]
+    }))
+  },
+
+  async startScan(path) {
+    const root = path ?? get().cwd
+    if (!root) return
+    if (get().scan.status === 'running') return
+    set({ scan: { status: 'running', jobId: null, progress: null, result: null, error: null } })
+    try {
+      const jobId = await window.api.startScan({
+        roots: [root],
+        exclusions: DEFAULT_EXCLUSIONS,
+        includeHidden: false
+      })
+      set((state) => ({ scan: { ...state.scan, jobId } }))
+    } catch (error) {
+      set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: (error as Error).message } })
+    }
+  },
+
+  async cancelScan() {
+    const { jobId } = get().scan
+    if (jobId) await window.api.cancelScan(jobId)
+  },
+
+  handleScanProgress(progress) {
+    const { scan } = get()
+    if (scan.jobId && progress.jobId !== scan.jobId) return
+    set({ scan: { ...scan, status: 'running', jobId: scan.jobId ?? progress.jobId, progress } })
+  },
+
+  handleScanDone(result) {
+    const { scan } = get()
+    if (scan.jobId && result.jobId !== scan.jobId) return
+    set({
+      scan: { status: 'done', jobId: result.jobId, progress: null, result, error: null },
+      folderSizes: { ...get().folderSizes, ...result.folderSizes }
+    })
+  },
+
+  handleScanError(jobId, message) {
+    const { scan } = get()
+    if (scan.jobId && jobId !== scan.jobId) return
+    set({ scan: { status: 'error', jobId, progress: null, result: null, error: message } })
+  },
+
+  handleScanCancelled(jobId) {
+    const { scan } = get()
+    if (scan.jobId && jobId !== scan.jobId) return
+    set({ scan: { status: 'cancelled', jobId, progress: null, result: null, error: null } })
+  }
+}))
