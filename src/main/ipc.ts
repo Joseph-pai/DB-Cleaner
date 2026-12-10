@@ -27,7 +27,8 @@ import {
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
-import { cancelAllScans, cancelScan, startScan } from './scan-manager'
+import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
+import { registerMediaIpc } from './media'
 
 async function readDirectory(target: string): Promise<ReadDirResult> {
   const resolved = await ensureAuthorized(target)
@@ -115,6 +116,8 @@ function makeLog(
 }
 
 export function registerIpc(): void {
+  registerMediaIpc()
+
   ipcMain.handle('app:info', () => ({
     platform: process.platform,
     version: app.getVersion(),
@@ -122,6 +125,10 @@ export function registerIpc(): void {
   }))
 
   ipcMain.handle('devices:list', () => listDevices(true))
+
+  ipcMain.handle('media:playback', (_event, active: unknown) => {
+    setMediaPlayback(active === true)
+  })
 
   ipcMain.handle('fs:read-dir', (_event, target: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')

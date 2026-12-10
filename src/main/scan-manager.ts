@@ -12,6 +12,12 @@ interface ScanMessage {
 }
 
 const jobs = new Map<string, Electron.UtilityProcess>()
+let mediaPlaying = false
+
+export function setMediaPlayback(active: boolean): void {
+  mediaPlaying = active
+  for (const worker of jobs.values()) worker.postMessage({ type: 'media-playback', active })
+}
 
 export function startScan(sender: WebContents, request: ScanRequest): string {
   const jobId = randomUUID()
@@ -56,6 +62,7 @@ export function startScan(sender: WebContents, request: ScanRequest): string {
   })
 
   worker.postMessage({ type: 'scan', request: { ...request, jobId } })
+  if (mediaPlaying) worker.postMessage({ type: 'media-playback', active: true })
   return jobId
 }
 

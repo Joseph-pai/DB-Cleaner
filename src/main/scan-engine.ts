@@ -22,6 +22,8 @@ export interface ScanOptions {
   includeHidden?: boolean
   onProgress?: (info: ScanProgressInfo) => void
   shouldCancel?: () => boolean
+  shouldYieldToMedia?: () => boolean
+  mediaDelayMs?: number
 }
 
 export interface ScanSummary {
@@ -66,6 +68,9 @@ export async function scanRoots(roots: string[], options: ScanOptions = {}): Pro
     const stack: string[] = [root]
     while (stack.length > 0) {
       if (options.shouldCancel?.()) throw new ScanCancelledError()
+      if (options.shouldYieldToMedia?.()) {
+        await new Promise((resolve) => setTimeout(resolve, options.mediaDelayMs ?? 24))
+      }
       const dir = stack.pop()!
       let dirents
       try {

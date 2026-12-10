@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { MediaSource, MediaSourceRequest } from '../shared/media'
 import type {
   CompareErrorPayload,
   CompareProgress,
@@ -34,6 +35,8 @@ const api = {
   }>,
   listDevices: () => ipcRenderer.invoke('devices:list') as Promise<DeviceInfo[]>,
   readDir: (target: string) => ipcRenderer.invoke('fs:read-dir', target) as Promise<ReadDirResult>,
+  mediaSource: (request: MediaSourceRequest) => ipcRenderer.invoke('media:source', request) as Promise<MediaSource>,
+  setMediaPlayback: (active: boolean) => ipcRenderer.invoke('media:playback', active) as Promise<void>,
   chooseDirectory: () => ipcRenderer.invoke('dialog:choose-directory') as Promise<string | null>,
   createFolder: (parent: string, name: string) =>
     ipcRenderer.invoke('fs:create-folder', parent, name) as Promise<OperationBatchResult>,

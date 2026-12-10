@@ -12,12 +12,17 @@ interface WorkerPort {
 
 const port = (process as unknown as { parentPort: WorkerPort }).parentPort
 let cancelled = false
+let mediaPlaying = false
 
 port.on('message', (event: { data: unknown }) => {
-  const message = event.data as { type?: string; request?: WorkerRequest }
+  const message = event.data as { type?: string; request?: WorkerRequest; active?: boolean }
 
   if (message?.type === 'cancel') {
     cancelled = true
+    return
+  }
+  if (message?.type === 'media-playback') {
+    mediaPlaying = Boolean(message.active)
     return
   }
   if (message?.type !== 'scan' || !message.request) return
@@ -31,6 +36,7 @@ port.on('message', (event: { data: unknown }) => {
         exclusions: request.exclusions,
         includeHidden: request.includeHidden,
         shouldCancel: () => cancelled,
+        shouldYieldToMedia: () => mediaPlaying,
         onProgress: (progress) => {
           port.postMessage({
             type: 'progress',

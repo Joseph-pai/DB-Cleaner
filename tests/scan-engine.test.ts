@@ -51,6 +51,19 @@ describe('scanRoots', () => {
     await expect(scanRoots([root], { shouldCancel: () => true })).rejects.toBeInstanceOf(ScanCancelledError)
   })
 
+  it('播放音訊時可在目錄之間讓出掃描資源', async () => {
+    let checks = 0
+    const result = await scanRoots([root], {
+      shouldYieldToMedia: () => {
+        checks += 1
+        return checks <= 2
+      },
+      mediaDelayMs: 1
+    })
+    expect(result.files).toBe(2)
+    expect(checks).toBeGreaterThanOrEqual(2)
+  })
+
   it('回報不存在的根目錄為略過項目', async () => {
     const missing = join(root, 'does-not-exist')
     const result = await scanRoots([missing])

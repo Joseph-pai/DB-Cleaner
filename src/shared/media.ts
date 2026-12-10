@@ -1,0 +1,106 @@
+export const THUMBNAIL_SIZES = [96, 128, 192, 256] as const
+export type ThumbnailSize = (typeof THUMBNAIL_SIZES)[number]
+export type MediaKind = 'audio' | 'image' | 'thumbnail'
+
+export interface MediaSourceRequest {
+  path: string
+  kind: MediaKind
+  size?: ThumbnailSize
+}
+
+export interface MediaSource {
+  url: string
+  mimeType: string
+}
+
+const IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'tif', 'tiff', 'avif'])
+const AUDIO_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus'])
+const UNSUPPORTED_AUDIO_EXTENSIONS = new Set(['ape', 'wma', 'dsd', 'dsf', 'dff', 'aiff'])
+
+const MIME_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  bmp: 'image/bmp',
+  heic: 'image/heic',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  avif: 'image/avif',
+  mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  wav: 'audio/wav',
+  flac: 'audio/flac',
+  ogg: 'audio/ogg',
+  opus: 'audio/ogg'
+}
+
+export function normalizeExtension(extension: string): string {
+  return extension.trim().toLowerCase().replace(/^\./, '')
+}
+
+export function isSupportedImage(extension: string): boolean {
+  return IMAGE_EXTENSIONS.has(normalizeExtension(extension))
+}
+
+export function isSupportedAudio(extension: string): boolean {
+  return AUDIO_EXTENSIONS.has(normalizeExtension(extension))
+}
+
+export function isAudioCandidate(extension: string): boolean {
+  const normalized = normalizeExtension(extension)
+  return AUDIO_EXTENSIONS.has(normalized) || UNSUPPORTED_AUDIO_EXTENSIONS.has(normalized)
+}
+
+export function unsupportedAudioMessage(extension: string): string | null {
+  const normalized = normalizeExtension(extension)
+  if (!UNSUPPORTED_AUDIO_EXTENSIONS.has(normalized)) return null
+  return `不支援 ${normalized.toUpperCase()} 音訊格式；支援 MP3、M4A、AAC、WAV、FLAC、OGG 與 OPUS。`
+}
+
+export function mediaMimeType(extension: string): string {
+  return MIME_TYPES[normalizeExtension(extension)] ?? 'application/octet-stream'
+}
+
+export function isThumbnailSize(value: unknown): value is ThumbnailSize {
+  return typeof value === 'number' && THUMBNAIL_SIZES.includes(value as ThumbnailSize)
+}
+
+export type ByteRangeResult =
+  | { status: 'full' }
+  | { status: 'partial'; start: number; end: number }
+  | { status: 'invalid' }
+
+/** 只接受單一 bytes range，讓音訊可拖曳進度而不需一次載入整個檔案。 */
+export function resolveByteRange(header: string | null, fileSize: number): ByteRangeResult {
+  if (!header) return { status: 'full' }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match || fileSize <= 0 || (!match[1] && !match[2])) return { status: 'invalid' }
+
+  if (!match[1]) {
+    const suffixLength = Number(match[2])
+    if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) return { status: 'invalid' }
+    const start = Math.max(0, fileSize - suffixLength)
+    return { status: 'partial', start, end: fileSize - 1 }
+  }
+
+  const start = Number(match[1])
+  const requestedEnd = match[2] ? Number(match[2]) : fileSize - 1
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || start < 0 || start >= fileSize) {
+    return { status: 'invalid' }
+  }
+  const end = Math.min(requestedEnd, fileSize - 1)
+  if (end < start) return { status: 'invalid' }
+  return { status: 'partial', start, end }
+}
+
+export function formatPlaybackTime(value: number): string {
+  const seconds = Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const remainder = String(seconds % 60).padStart(2, '0')
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, '0')}:${remainder}`
+  return `${String(minutes).padStart(2, '0')}:${remainder}`
+}

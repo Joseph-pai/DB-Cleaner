@@ -10,11 +10,21 @@ import {
 import type { DeviceInfo, FileEntry, SortKey } from '../../shared/types'
 import { formatBytes, formatDate, fileTypeLabel } from '../../shared/format'
 import { sortEntries } from '../../shared/sort'
+import {
+  isAudioCandidate,
+  isSupportedAudio,
+  isSupportedImage,
+  THUMBNAIL_SIZES,
+  unsupportedAudioMessage,
+  type ThumbnailSize
+} from '../../shared/media'
 import { useAppStore } from './store'
 import { Icon, type IconName } from './components/Icon'
 import { HistoryView } from './components/HistoryView'
 import { CompareView } from './components/CompareView'
 import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
+import { Thumbnail } from './components/Thumbnail'
+import { AudioPlayer } from './components/AudioPlayer'
 
 interface LayoutState {
   leftWidth: number
@@ -47,14 +57,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'bmp', 'svg', 'tif', 'tiff'])
-const AUDIO_EXT = new Set(['mp3', 'm4a', 'wav', 'flac', 'ogg', 'aac', 'aiff'])
 const VIDEO_EXT = new Set(['mp4', 'mov', 'mkv', 'avi', 'webm', 'wmv'])
 
 function entryIcon(entry: FileEntry): { name: IconName; className: string } {
   if (entry.isDirectory) return { name: 'folder', className: 'folder' }
-  if (IMAGE_EXT.has(entry.ext)) return { name: 'image', className: 'image' }
-  if (AUDIO_EXT.has(entry.ext)) return { name: 'music', className: 'audio' }
+  if (isSupportedImage(entry.ext)) return { name: 'image', className: 'image' }
+  if (isAudioCandidate(entry.ext)) return { name: 'music', className: 'audio' }
   if (VIDEO_EXT.has(entry.ext)) return { name: 'video', className: 'video' }
   return { name: 'file', className: '' }
 }
@@ -179,7 +187,7 @@ function DeviceTree(): ReactElement {
   )
 }
 
-function FileTable(): ReactElement {
+function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactElement {
   const entries = useAppStore((state) => state.entries)
   const sort = useAppStore((state) => state.sort)
   const activeEntry = useAppStore((state) => state.activeEntry)
@@ -242,7 +250,10 @@ function FileTable(): ReactElement {
               <tr
                 key={entry.path}
                 className={`file-row${checked ? ' selected' : ''}${isActive ? ' active' : ''}`}
-                onClick={() => setActive(entry)}
+                onClick={() => {
+                  setActive(entry)
+                  if (!entry.isDirectory && isAudioCandidate(entry.ext)) onPlay(entry)
+                }}
                 onDoubleClick={() => {
                   if (entry.isDirectory) void openDir(entry.path)
                 }}
@@ -276,12 +287,98 @@ function FileTable(): ReactElement {
   )
 }
 
+function FileGrid({
+  thumbnailSize,
+  onPlay
+}: {
+  thumbnailSize: ThumbnailSize
+  onPlay: (entry: FileEntry) => void
+}): ReactElement {
+  const entries = useAppStore((state) => state.entries)
+  const sort = useAppStore((state) => state.sort)
+  const activeEntry = useAppStore((state) => state.activeEntry)
+  const selection = useAppStore((state) => state.selection)
+  const folderSizes = useAppStore((state) => state.folderSizes)
+  const loading = useAppStore((state) => state.loadingDir)
+  const { openDir, setActive, toggleChecked } = useAppStore.getState()
+  const sorted = useMemo(() => sortEntries(entries, sort.key, sort.order), [entries, sort])
+
+  if (loading) {
+    return <div className="empty-state"><Icon name="refresh" /><strong>正在讀取目錄…</strong></div>
+  }
+  if (sorted.length === 0) {
+    return (
+      <div className="empty-state">
+        <Icon name="folder" />
+        <strong>這個資料夾沒有項目</strong>
+        <span>可能為空，或內容受到權限限制</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="file-container">
+      <div className="file-grid" style={{ '--thumb-size': `${thumbnailSize}px` } as CSSProperties}>
+        {sorted.map((entry) => {
+          const icon = entryIcon(entry)
+          const checked = selection.includes(entry.path)
+          const isActive = activeEntry?.path === entry.path
+          const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
+          const activate = () => {
+            setActive(entry)
+            if (!entry.isDirectory && isAudioCandidate(entry.ext)) onPlay(entry)
+          }
+          return (
+            <div
+              key={entry.path}
+              className={`grid-card${checked ? ' selected' : ''}${isActive ? ' active' : ''}`}
+              onClick={activate}
+              onDoubleClick={() => {
+                if (entry.isDirectory) void openDir(entry.path)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  if (entry.isDirectory) void openDir(entry.path)
+                  else activate()
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              title={entry.path}
+            >
+              <div className="grid-check" onClick={(event) => event.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggleChecked(entry.path)}
+                  aria-label={`選取 ${entry.name}`}
+                />
+              </div>
+              <div className="grid-preview" style={{ height: thumbnailSize }}>
+                {isSupportedImage(entry.ext) && !entry.isDirectory ? (
+                  <Thumbnail entry={entry} size={thumbnailSize} />
+                ) : (
+                  <span className={`file-icon ${icon.className}`}><Icon name={icon.name} className="lg" /></span>
+                )}
+              </div>
+              <strong className="grid-name">{entry.name}</strong>
+              <span className="grid-meta">{formatBytes(size)} · {fileTypeLabel(entry)}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function Inspector({
   onMove,
-  onDelete
+  onDelete,
+  onPlay
 }: {
   onMove: (entry: FileEntry) => void
   onDelete: (entry: FileEntry) => void
+  onPlay: (entry: FileEntry) => void
 }): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const folderSizes = useAppStore((state) => state.folderSizes)
@@ -302,10 +399,20 @@ function Inspector({
               </span>
               <strong>{activeEntry.name}</strong>
             </div>
-            <div className="preview-box">
-              <Icon name={activeEntry.isDirectory ? 'folder' : icon?.name ?? 'file'} className="lg" />
-              <span>{activeEntry.isDirectory ? '資料夾' : '預覽將於 Task 5 提供'}</span>
-            </div>
+            {isSupportedImage(activeEntry.ext) && !activeEntry.isDirectory ? (
+              <Thumbnail entry={activeEntry} size={256} eager className="inspect-thumbnail" />
+            ) : (
+              <div className="preview-box">
+                <Icon name={activeEntry.isDirectory ? 'folder' : icon?.name ?? 'file'} className="lg" />
+                <span>
+                  {activeEntry.isDirectory
+                    ? '資料夾'
+                    : isAudioCandidate(activeEntry.ext)
+                      ? unsupportedAudioMessage(activeEntry.ext) ?? '可在下方播放器試聽此音訊'
+                      : '此類型沒有內建預覽'}
+                </span>
+              </div>
+            )}
           </div>
           <div className="inspect-section">
             <h3>基本資訊</h3>
@@ -327,6 +434,12 @@ function Inspector({
           <div className="inspect-section">
             <h3>操作</h3>
             <div className="inspect-actions">
+              {!activeEntry.isDirectory && isAudioCandidate(activeEntry.ext) ? (
+                <button className="btn soft" onClick={() => onPlay(activeEntry)}>
+                  <Icon name="play" className="sm" />
+                  試聽音訊
+                </button>
+              ) : null}
               <button className="btn" onClick={() => onMove(activeEntry)}>
                 <Icon name="move" className="sm" />
                 移動到…
@@ -414,57 +527,6 @@ function StatusBar(): ReactElement {
   )
 }
 
-function PlayerBar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }): ReactElement {
-  return (
-    <div className={`player-bar${collapsed ? ' collapsed' : ''}`}>
-      <div className="player-info">
-        <span className="player-cover">
-          <Icon name="music" />
-        </span>
-        {!collapsed ? (
-          <div>
-            <div style={{ color: '#465166', fontWeight: 600 }}>音樂試聽</div>
-            <div style={{ color: '#98a1b1' }}>Task 5 提供播放器</div>
-          </div>
-        ) : (
-          <span style={{ color: '#98a1b1' }}>音樂試聽（Task 5）</span>
-        )}
-      </div>
-      {!collapsed ? (
-        <>
-          <div className="player-controls">
-            <button className="icon-btn" disabled>
-              <Icon name="prev" />
-            </button>
-            <button className="icon-btn" disabled>
-              <Icon name="play" />
-            </button>
-            <button className="icon-btn" disabled>
-              <Icon name="next" />
-            </button>
-          </div>
-          <div className="player-track">
-            <span className="player-time">00:00</span>
-            <div className="player-seek">
-              <div />
-            </div>
-            <span className="player-time">00:00</span>
-          </div>
-          <Icon name="volume" />
-        </>
-      ) : null}
-      <button
-        className="icon-btn"
-        onClick={onToggle}
-        title={collapsed ? '展開播放器' : '收合播放器'}
-        style={{ marginLeft: 'auto' }}
-      >
-        <Icon name={collapsed ? 'collapseUp' : 'collapseDown'} className="sm" />
-      </button>
-    </div>
-  )
-}
-
 export default function App(): ReactElement {
   const [layout, setLayout] = useState<LayoutState>(loadLayout)
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
@@ -473,6 +535,15 @@ export default function App(): ReactElement {
   const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [operationMessage, setOperationMessage] = useState('')
+  const [viewMode, setViewMode] = useState<'list' | 'grid'>(() =>
+    localStorage.getItem('db-cleaner:view-mode') === 'grid' ? 'grid' : 'list'
+  )
+  const [thumbnailSize, setThumbnailSize] = useState<ThumbnailSize>(() => {
+    const saved = Number(localStorage.getItem('db-cleaner:thumbnail-size'))
+    return THUMBNAIL_SIZES.includes(saved as ThumbnailSize) ? (saved as ThumbnailSize) : 128
+  })
+  const [playerTrack, setPlayerTrack] = useState<FileEntry | null>(null)
+  const [playerPlaylist, setPlayerPlaylist] = useState<FileEntry[]>([])
 
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
@@ -486,6 +557,20 @@ export default function App(): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const { init, refreshDevices, openDir, reloadDir, startScan, setSort, toggleOrder } = useAppStore.getState()
 
+  const playAudio = (entry: FileEntry) => {
+    const unsupported = unsupportedAudioMessage(entry.ext)
+    if (unsupported || !isSupportedAudio(entry.ext)) {
+      setOperationMessage(unsupported ?? `不支援 ${entry.ext.toUpperCase() || '此'} 音訊格式`)
+      return
+    }
+    setOperationMessage('')
+    setPlayerPlaylist(
+      sortEntries(entries, sort.key, sort.order).filter((item) => !item.isDirectory && isSupportedAudio(item.ext))
+    )
+    setPlayerTrack(entry)
+    setLayout((previous) => ({ ...previous, playerCollapsed: false }))
+  }
+
   useEffect(() => {
     void init()
   }, [init])
@@ -493,6 +578,11 @@ export default function App(): ReactElement {
   useEffect(() => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))
   }, [layout])
+
+  useEffect(() => {
+    localStorage.setItem('db-cleaner:view-mode', viewMode)
+    localStorage.setItem('db-cleaner:thumbnail-size', String(thumbnailSize))
+  }, [viewMode, thumbnailSize])
 
   useEffect(() => {
     const offProgress = window.api.onScanProgress((progress) => useAppStore.getState().handleScanProgress(progress))
@@ -743,6 +833,26 @@ export default function App(): ReactElement {
                 <Icon name={sort.order === 'asc' ? 'asc' : 'desc'} className="sm" />
                 {sort.order === 'asc' ? '升冪' : '降冪'}
               </button>
+              <span className="toolbar-sep" />
+              <div className="view-switch" aria-label="檢視模式">
+                <button className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')}>列表</button>
+                <button className={viewMode === 'grid' ? 'active' : ''} onClick={() => setViewMode('grid')}>縮圖</button>
+              </div>
+              {viewMode === 'grid' ? (
+                <label className="thumbnail-slider">
+                  <span>縮圖</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={THUMBNAIL_SIZES.length - 1}
+                    step={1}
+                    value={THUMBNAIL_SIZES.indexOf(thumbnailSize)}
+                    onChange={(event) => setThumbnailSize(THUMBNAIL_SIZES[Number(event.target.value)])}
+                    aria-label="縮圖尺寸"
+                  />
+                  <strong>{thumbnailSize}px</strong>
+                </label>
+              ) : null}
             </div>
 
             {operationMessage ? <div className="notice">{operationMessage}</div> : null}
@@ -754,7 +864,11 @@ export default function App(): ReactElement {
               <span>選取 {selection.length} 項</span>
             </div>
 
-            <FileTable />
+            {viewMode === 'grid' ? (
+              <FileGrid thumbnailSize={thumbnailSize} onPlay={playAudio} />
+            ) : (
+              <FileTable onPlay={playAudio} />
+            )}
           </section>
           )}
         </main>
@@ -780,15 +894,25 @@ export default function App(): ReactElement {
           <Inspector
             onMove={(entry) => setOperation({ type: 'move', entries: [entry] })}
             onDelete={(entry) => setOperation({ type: 'delete', entries: [entry] })}
+            onPlay={playAudio}
           />
         </aside>
       </div>
 
       <StatusBar />
-      <PlayerBar
-        collapsed={layout.playerCollapsed}
-        onToggle={() => setLayout((prev) => ({ ...prev, playerCollapsed: !prev.playerCollapsed }))}
-      />
+      {playerTrack ? (
+        <AudioPlayer
+          track={playerTrack}
+          playlist={playerPlaylist}
+          collapsed={layout.playerCollapsed}
+          onToggle={() => setLayout((prev) => ({ ...prev, playerCollapsed: !prev.playerCollapsed }))}
+          onClose={() => {
+            setPlayerTrack(null)
+            setPlayerPlaylist([])
+          }}
+          onChangeTrack={setPlayerTrack}
+        />
+      ) : null}
 
       {operation ? (
         <OperationDialog
@@ -835,7 +959,7 @@ export default function App(): ReactElement {
               本工具用於整理本機與外接裝置的檔案，並在後續版本提供安全的重複檔案比對與清理流程。
               <br />
               <br />
-              目前版本已完成 Task 1–4：裝置偵測、目錄瀏覽、非同步掃描、安全檔案操作、清理紀錄與三層雜湊重複比對。
+              目前版本已完成 Task 1–5：裝置偵測、目錄瀏覽、非同步掃描、安全檔案操作、清理紀錄、三層雜湊重複比對、縮圖與音訊試聽。
               <br />
               本機刪除會進入 App 隔離區，可完整還原；外接裝置優先使用系統垃圾桶。重複清理必須逐組手動指定主要保留。
             </p>
