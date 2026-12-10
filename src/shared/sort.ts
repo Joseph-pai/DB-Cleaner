@@ -6,7 +6,7 @@ export function compareEntries(a: FileEntry, b: FileEntry, key: SortKey, order: 
   // 資料夾永遠排在檔案前面，不受升降冪影響
   if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
 
-  let result = 0
+  let result: number
   switch (key) {
     case 'size':
       result = (a.size ?? -1) - (b.size ?? -1)

@@ -15,7 +15,7 @@ export async function ensureAuthorized(target: string): Promise<string> {
   }
 
   for (const device of devices) {
-    let resolvedRoot = device.path
+    let resolvedRoot: string
     try {
       resolvedRoot = await realpath(device.path)
     } catch {
