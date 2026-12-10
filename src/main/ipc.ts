@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
+  CompareRequest,
   DeleteRequest,
   FileEntry,
   MoveRequest,
@@ -25,6 +26,7 @@ import {
 } from './file-operations'
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
 import { isPathWithin, removeNestedPaths } from './path-guard'
+import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
 import { cancelAllScans, cancelScan, startScan } from './scan-manager'
 
 async function readDirectory(target: string): Promise<ReadDirResult> {
@@ -289,6 +291,39 @@ export function registerIpc(): void {
     return shell.openPath(trashPath)
   })
 
+  ipcMain.handle('compare:start', async (event, request: CompareRequest) => {
+    if (!request || !Array.isArray(request.sources) || request.sources.length === 0) {
+      throw new Error('比對來源不可為空')
+    }
+    if (!request.includeFiles && !request.includeFolders) throw new Error('請至少選擇檔案或資料夾比對')
+    const sources: string[] = []
+    for (const source of request.sources) sources.push(await ensureAuthorized(source))
+    return startCompare(
+      event.sender,
+      {
+        sources,
+        exclusions: Array.isArray(request.exclusions) ? request.exclusions : [],
+        includeHidden: Boolean(request.includeHidden),
+        includeFiles: Boolean(request.includeFiles),
+        includeFolders: Boolean(request.includeFolders),
+        maxDepth:
+          request.maxDepth === null
+            ? null
+            : Number.isInteger(request.maxDepth) && Number(request.maxDepth) >= 0
+              ? Number(request.maxDepth)
+              : null,
+        sameFolderName: request.sameFolderName !== false,
+        strict: Boolean(request.strict)
+      },
+      join(app.getPath('userData'), 'hash-cache.json')
+    )
+  })
+
+  ipcMain.handle('compare:cancel', (_event, jobId: unknown) => {
+    if (typeof jobId !== 'string') return false
+    return cancelCompare(jobId)
+  })
+
   ipcMain.handle('scan:start', async (event, request: ScanRequest) => {
     if (!request || !Array.isArray(request.roots) || request.roots.length === 0) {
       throw new Error('掃描來源不可為空')
@@ -310,5 +345,6 @@ export function registerIpc(): void {
 }
 
 export function disposeIpc(): void {
+  cancelAllCompares()
   cancelAllScans()
 }

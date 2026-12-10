@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { link, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { CompareCancelledError, compareRoots } from '../src/main/compare-engine'
+
+let root = ''
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'db-cleaner-compare-'))
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+describe('compareRoots 檔案比對', () => {
+  it('同內容不同檔名與 mtime 仍列為重複，排除同大小不同內容與 0 byte', async () => {
+    await writeFile(join(root, 'a.txt'), 'same-content')
+    await writeFile(join(root, 'renamed.bin'), 'same-content')
+    await writeFile(join(root, 'different.txt'), 'DIFF-CONTENT')
+    await writeFile(join(root, 'empty.txt'), '')
+    await utimes(join(root, 'renamed.bin'), new Date('2020-01-01'), new Date('2020-01-01'))
+
+    const result = await compareRoots([root], { includeFolders: false })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items.map((item) => item.name).sort()).toEqual(['a.txt', 'renamed.bin'])
+    expect(result.groups[0].nameDiffers).toBe(true)
+    expect(result.groups[0].items).toHaveLength(2)
+  })
+
+  it('嚴格模式額外要求名稱、大小與 mtime 相同', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    const first = join(root, 'one', 'same.txt')
+    const second = join(root, 'two', 'same.txt')
+    await writeFile(first, 'same-content')
+    await writeFile(second, 'same-content')
+    const date = new Date('2024-03-01T00:00:00Z')
+    await utimes(first, date, date)
+    await utimes(second, date, date)
+    await writeFile(join(root, 'one', 'other.txt'), 'same-content')
+    await writeFile(join(root, 'two', 'renamed.txt'), 'same-content')
+
+    const result = await compareRoots([root], { includeFolders: false, strict: true })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items.map((item) => item.path).sort()).toEqual([first, second].sort())
+  })
+
+  it('前後 64KB 相同仍須以完整 SHA-256 排除中間內容不同的檔案', async () => {
+    const first = Buffer.alloc(192 * 1024, 1)
+    const differentMiddle = Buffer.from(first)
+    differentMiddle[80 * 1024] = 9
+    await writeFile(join(root, 'a.bin'), first)
+    await writeFile(join(root, 'copy.bin'), first)
+    await writeFile(join(root, 'different.bin'), differentMiddle)
+
+    const result = await compareRoots([root], { includeFolders: false })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items.map((item) => item.name).sort()).toEqual(['a.bin', 'copy.bin'])
+  })
+
+  it('同 inode 只保留一份實體項目', async () => {
+    const first = join(root, 'a.txt')
+    const hardlink = join(root, 'hardlink.txt')
+    const copy = join(root, 'copy.txt')
+    await writeFile(first, 'same-content')
+    await link(first, hardlink)
+    await writeFile(copy, 'same-content')
+
+    const result = await compareRoots([root], { includeFolders: false })
+
+    expect(result.groups[0].items).toHaveLength(2)
+    expect(new Set(result.groups[0].items.map((item) => item.physicalId)).size).toBe(2)
+  })
+
+  it('快取在第二次比對重用，取消會中止工作', async () => {
+    await writeFile(join(root, 'a.txt'), 'same-content')
+    await writeFile(join(root, 'b.txt'), 'same-content')
+    const cachePath = join(root, 'cache.json')
+    await compareRoots([root], { includeFolders: false, cachePath })
+    const cached = await compareRoots([root], { includeFolders: false, cachePath })
+
+    expect(cached.cacheHits).toBeGreaterThan(0)
+    await expect(compareRoots([root], { shouldCancel: () => true })).rejects.toBeInstanceOf(CompareCancelledError)
+  })
+})
+
+describe('compareRoots 資料夾比對', () => {
+  it('要求相對路徑結構與所有內容一致，預設資料夾同名', async () => {
+    const first = join(root, 'one', 'photos')
+    const second = join(root, 'two', 'photos')
+    await mkdir(join(first, 'nested'), { recursive: true })
+    await mkdir(join(second, 'nested'), { recursive: true })
+    await writeFile(join(first, 'a.txt'), 'alpha')
+    await writeFile(join(second, 'a.txt'), 'alpha')
+    await writeFile(join(first, 'nested', 'b.txt'), 'beta')
+    await writeFile(join(second, 'nested', 'b.txt'), 'beta')
+    await writeFile(join(first, 'empty.txt'), '')
+    await writeFile(join(second, 'empty.txt'), '')
+
+    const result = await compareRoots([root], { includeFiles: false })
+    const group = result.groups.find((item) => item.kind === 'folder' && item.items.some((entry) => entry.path === first))
+
+    expect(group).toBeDefined()
+    expect(group?.items.map((item) => item.path).sort()).toEqual([first, second].sort())
+    expect(group?.items[0].members.map((member) => member.relativePath).sort()).toEqual(['a.txt', join('nested', 'b.txt')].sort())
+  })
+
+  it('部分重複、結構不同與空資料夾不會誤判', async () => {
+    const first = join(root, 'one', 'photos')
+    const second = join(root, 'two', 'photos')
+    await mkdir(join(first, 'nested'), { recursive: true })
+    await mkdir(join(second, 'different'), { recursive: true })
+    await mkdir(join(root, 'empty-a'))
+    await mkdir(join(root, 'empty-b'))
+    await writeFile(join(first, 'nested', 'a.txt'), 'alpha')
+    await writeFile(join(second, 'different', 'a.txt'), 'alpha')
+
+    const result = await compareRoots([root], { includeFiles: false })
+
+    expect(result.groups).toHaveLength(0)
+  })
+
+  it('關閉同名限制可比對不同名資料夾，額外檔案會排除部分重複', async () => {
+    const first = join(root, 'one', 'photos')
+    const second = join(root, 'two', 'backup')
+    await mkdir(first, { recursive: true })
+    await mkdir(second, { recursive: true })
+    await writeFile(join(first, 'a.txt'), 'alpha')
+    await writeFile(join(second, 'a.txt'), 'alpha')
+
+    const duplicates = await compareRoots([root], { includeFiles: false, sameFolderName: false })
+    expect(duplicates.groups.some((group) => group.items.some((item) => item.path === first) && group.items.some((item) => item.path === second))).toBe(true)
+
+    await writeFile(join(second, 'extra.txt'), 'extra')
+    const partial = await compareRoots([root], { includeFiles: false, sameFolderName: false })
+    expect(partial.groups.some((group) => group.items.some((item) => item.path === first) && group.items.some((item) => item.path === second))).toBe(false)
+  })
+
+  it('父子來源僅保留最外層並回報排除', async () => {
+    const child = join(root, 'child')
+    await mkdir(child)
+    await writeFile(join(child, 'a.txt'), 'alpha')
+
+    const result = await compareRoots([root, child, root], { includeFolders: false })
+
+    expect(result.sources).toEqual([root])
+    expect(result.excludedSources).toEqual([child, root])
+  })
+})

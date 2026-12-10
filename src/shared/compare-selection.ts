@@ -1,0 +1,79 @@
+import type { CompareGroup, CompareItem } from './types'
+
+export interface CompareSelectionValidation {
+  valid: boolean
+  errors: string[]
+  invalidGroups: string[]
+  selectedItems: CompareItem[]
+  selectedBytes: number
+}
+
+function isWithin(root: string, target: string): boolean {
+  const normalize = (path: string) => {
+    const value = path.replace(/[\\/]+$/, '')
+    return /^[a-zA-Z]:[\\/]/.test(value) ? value.toLowerCase() : value
+  }
+  const parent = normalize(root)
+  const child = normalize(target)
+  return child === parent || child.startsWith(`${parent}/`) || child.startsWith(`${parent}\\`)
+}
+
+/** 驗證每組主要保留、群組剩餘份數與跨群組實體檔案保留。 */
+export function validateCompareSelection(
+  groups: CompareGroup[],
+  keeps: Record<string, string>,
+  selectedPaths: string[]
+): CompareSelectionValidation {
+  const selected = new Set(selectedPaths)
+  const allItems = groups.flatMap((group) => group.items)
+  const selectedItems = allItems.filter((item) => selected.has(item.path))
+  const selectedFolders = selectedItems.filter((item) => item.isDirectory)
+  const effectivelySelected = (item: CompareItem) =>
+    selected.has(item.path) || selectedFolders.some((folder) => isWithin(folder.path, item.path))
+
+  const errors: string[] = []
+  const invalidGroups = new Set<string>()
+  for (const group of groups) {
+    const keep = keeps[group.id]
+    if (!keep || !group.items.some((item) => item.path === keep)) {
+      invalidGroups.add(group.id)
+      errors.push(`群組 ${group.id} 尚未手動指定主要保留`)
+    } else if (effectivelySelected(group.items.find((item) => item.path === keep)!)) {
+      invalidGroups.add(group.id)
+      errors.push(`群組 ${group.id} 的主要保留不可清理`)
+    }
+    if (group.items.every(effectivelySelected)) {
+      invalidGroups.add(group.id)
+      errors.push(`群組 ${group.id} 必須至少保留一份`)
+    }
+  }
+
+  const physicalOccurrences = new Map<string, { selected: boolean; groupId: string }[]>()
+  for (const group of groups) {
+    for (const item of group.items) {
+      for (const member of item.members) {
+        const occurrences = physicalOccurrences.get(member.physicalId) ?? []
+        occurrences.push({ selected: effectivelySelected(item), groupId: group.id })
+        physicalOccurrences.set(member.physicalId, occurrences)
+      }
+    }
+  }
+  for (const [id, occurrences] of physicalOccurrences) {
+    if (occurrences.length > 1 && occurrences.every((occurrence) => occurrence.selected)) {
+      errors.push(`實體檔案 ${id} 的所有參照都被選取，必須保留一份`)
+      for (const occurrence of occurrences) invalidGroups.add(occurrence.groupId)
+    }
+  }
+
+  const uniqueMembers = new Map<string, number>()
+  for (const item of selectedItems) {
+    for (const member of item.members) uniqueMembers.set(member.physicalId, member.size)
+  }
+  return {
+    valid: selectedItems.length > 0 && errors.length === 0,
+    errors: selectedItems.length === 0 ? ['尚未勾選清理項目', ...errors] : errors,
+    invalidGroups: [...invalidGroups],
+    selectedItems,
+    selectedBytes: [...uniqueMembers.values()].reduce((sum, size) => sum + size, 0)
+  }
+}

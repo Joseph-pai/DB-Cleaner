@@ -114,3 +114,71 @@ export interface DeleteRequest {
   paths: string[]
   permanentConfirmed: boolean
 }
+
+export type ComparePhase = 'scan' | 'quick' | 'hash' | 'folders'
+
+export interface CompareRequest {
+  sources: string[]
+  exclusions: string[]
+  includeHidden: boolean
+  includeFiles: boolean
+  includeFolders: boolean
+  maxDepth: number | null
+  sameFolderName: boolean
+  strict: boolean
+}
+
+export interface CompareMember {
+  relativePath: string
+  size: number
+  hash: string
+  physicalId: string
+}
+
+export interface CompareItem {
+  path: string
+  realPath: string
+  physicalId: string
+  name: string
+  size: number
+  mtime: number
+  isDirectory: boolean
+  members: CompareMember[]
+}
+
+export interface CompareGroup {
+  id: string
+  kind: 'file' | 'folder'
+  hash: string
+  size: number
+  nameDiffers: boolean
+  items: CompareItem[]
+}
+
+export interface CompareProgress {
+  jobId: string
+  phase: ComparePhase
+  currentPath: string
+  processed: number
+  total: number
+  files: number
+  folders: number
+  cacheHits: number
+}
+
+export interface CompareResult {
+  jobId: string
+  sources: string[]
+  excludedSources: string[]
+  groups: CompareGroup[]
+  skipped: SkippedItem[]
+  files: number
+  folders: number
+  cacheHits: number
+  durationMs: number
+}
+
+export interface CompareErrorPayload {
+  jobId: string
+  message: string
+}

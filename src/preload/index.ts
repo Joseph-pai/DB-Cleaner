@@ -1,5 +1,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
+  CompareErrorPayload,
+  CompareProgress,
+  CompareRequest,
+  CompareResult,
   DeleteRequest,
   DeviceInfo,
   MoveRequest,
@@ -44,7 +48,13 @@ const api = {
   onScanProgress: (callback: (progress: ScanProgress) => void) => subscribe('scan:progress', callback),
   onScanDone: (callback: (result: ScanResult) => void) => subscribe('scan:done', callback),
   onScanCancelled: (callback: (jobId: string) => void) => subscribe('scan:cancelled', callback),
-  onScanError: (callback: (payload: ScanErrorPayload) => void) => subscribe('scan:error', callback)
+  onScanError: (callback: (payload: ScanErrorPayload) => void) => subscribe('scan:error', callback),
+  startCompare: (request: CompareRequest) => ipcRenderer.invoke('compare:start', request) as Promise<string>,
+  cancelCompare: (jobId: string) => ipcRenderer.invoke('compare:cancel', jobId) as Promise<boolean>,
+  onCompareProgress: (callback: (progress: CompareProgress) => void) => subscribe('compare:progress', callback),
+  onCompareDone: (callback: (result: CompareResult) => void) => subscribe('compare:done', callback),
+  onCompareCancelled: (callback: (jobId: string) => void) => subscribe('compare:cancelled', callback),
+  onCompareError: (callback: (payload: CompareErrorPayload) => void) => subscribe('compare:error', callback)
 }
 
 contextBridge.exposeInMainWorld('api', api)

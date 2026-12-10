@@ -13,6 +13,7 @@ import { sortEntries } from '../../shared/sort'
 import { useAppStore } from './store'
 import { Icon, type IconName } from './components/Icon'
 import { HistoryView } from './components/HistoryView'
+import { CompareView } from './components/CompareView'
 import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
 
 interface LayoutState {
@@ -469,7 +470,7 @@ export default function App(): ReactElement {
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
   const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
-  const [mode, setMode] = useState<'browse' | 'history'>('browse')
+  const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [operationMessage, setOperationMessage] = useState('')
 
@@ -601,7 +602,7 @@ export default function App(): ReactElement {
             <Icon name="folder" className="sm" />
             檔案瀏覽與整理
           </button>
-          <button className="mode-tab" disabled title="Task 4 提供">
+          <button className={`mode-tab${mode === 'compare' ? ' active' : ''}`} onClick={() => setMode('compare')}>
             <Icon name="scan" className="sm" />
             重複檔案比對
           </button>
@@ -650,6 +651,8 @@ export default function App(): ReactElement {
         <main className="main-pane">
           {mode === 'history' ? (
             <HistoryView />
+          ) : mode === 'compare' ? (
+            <CompareView />
           ) : (
           <section className="view">
             <div className="view-head">
@@ -832,9 +835,9 @@ export default function App(): ReactElement {
               本工具用於整理本機與外接裝置的檔案，並在後續版本提供安全的重複檔案比對與清理流程。
               <br />
               <br />
-              目前版本已完成 Task 1–3：裝置偵測、目錄瀏覽、非同步掃描、排序、新增／移動／刪除與清理紀錄。
+              目前版本已完成 Task 1–4：裝置偵測、目錄瀏覽、非同步掃描、安全檔案操作、清理紀錄與三層雜湊重複比對。
               <br />
-              本機刪除會進入 App 隔離區，可完整還原；外接裝置優先使用系統垃圾桶。重複比對將於 Task 4 提供。
+              本機刪除會進入 App 隔離區，可完整還原；外接裝置優先使用系統垃圾桶。重複清理必須逐組手動指定主要保留。
             </p>
           </div>
         </div>

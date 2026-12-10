@@ -1,4 +1,8 @@
 import type {
+  CompareErrorPayload,
+  CompareProgress,
+  CompareRequest,
+  CompareResult,
   DeleteRequest,
   DeviceInfo,
   MoveRequest,
@@ -28,6 +32,12 @@ export interface DbCleanerApi {
   onScanDone: (callback: (result: ScanResult) => void) => () => void
   onScanCancelled: (callback: (jobId: string) => void) => () => void
   onScanError: (callback: (payload: ScanErrorPayload) => void) => () => void
+  startCompare: (request: CompareRequest) => Promise<string>
+  cancelCompare: (jobId: string) => Promise<boolean>
+  onCompareProgress: (callback: (progress: CompareProgress) => void) => () => void
+  onCompareDone: (callback: (result: CompareResult) => void) => () => void
+  onCompareCancelled: (callback: (jobId: string) => void) => () => void
+  onCompareError: (callback: (payload: CompareErrorPayload) => void) => () => void
 }
 
 declare global {
