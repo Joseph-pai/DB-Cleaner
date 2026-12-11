@@ -10,10 +10,13 @@ import type {
   OperationGuardItem
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
-import { fileExtension, formatBytes, formatDate } from '../../../shared/format'
+import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
-import { validateCompareSelection } from '../../../shared/compare-selection'
+import { isSameOrWithin, validateCompareSelection } from '../../../shared/compare-selection'
+import { selectionPaths, toggleCompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
+import { matchesKind, type FileKind } from '../../../shared/file-kind'
 import { useAppStore } from '../store'
+import { CompareTree } from './CompareTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 
@@ -22,6 +25,19 @@ const phaseLabels = {
   quick: '快速指紋',
   hash: '完整 SHA-256',
   folders: '資料夾指紋'
+}
+
+const typeFilters: { value: FileKind | 'all'; label: string }[] = [
+  { value: 'all', label: '全部類型' },
+  { value: 'image', label: '圖片' },
+  { value: 'audio', label: '音樂' },
+  { value: 'video', label: '影片' },
+  { value: 'document', label: '文件' }
+]
+
+interface Sides {
+  sources: string[]
+  targets: string[]
 }
 
 function toFileEntry(item: CompareItem): FileEntry {
@@ -74,6 +90,7 @@ function GroupCard({
   expanded,
   invalid,
   devices,
+  sides,
   onKeep,
   onSelect,
   onExpand
@@ -85,6 +102,7 @@ function GroupCard({
   expanded: boolean
   invalid: boolean
   devices: DeviceInfo[]
+  sides: Sides
   onKeep: (path: string) => void
   onSelect: (path: string) => void
   onExpand: () => void
@@ -114,6 +132,8 @@ function GroupCard({
           ) : null}
           {group.items.map((item) => {
             const isKeep = keep === item.path
+            const inSource = sides.sources.some((root) => isSameOrWithin(root, item.path))
+            const inTarget = sides.targets.some((root) => isSameOrWithin(root, item.path))
             return (
               <div className={`compare-item${isKeep ? ' keeping' : ''}`} key={item.path}>
                 <input
@@ -124,7 +144,9 @@ function GroupCard({
                   aria-label={`主要保留 ${item.path}`}
                 />
                 <span className={isKeep ? 'badge green' : 'badge gray'}>{isKeep ? '主要保留' : '設為保留'}</span>
-                <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'blue'}`}>
+                {inSource ? <span className="badge blue">來源</span> : null}
+                {inTarget ? <span className="badge green">目標</span> : null}
+                <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
                   {isExternalPath(devices, item.path) ? '外接' : '本機'}
                 </span>
                 <div className="compare-path" title={item.path}>
@@ -171,7 +193,10 @@ export function CompareView(): ReactElement {
   const cwd = useAppStore((state) => state.cwd)
   const devices = useAppStore((state) => state.devices)
   const reloadDir = useAppStore((state) => state.reloadDir)
-  const [sources, setSources] = useState<string[]>(cwd ? [cwd] : [])
+  const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
+    cwd ? [{ path: cwd, isDirectory: true }] : []
+  )
+  const [targetSelection, setTargetSelection] = useState<CompareSelectionEntry[]>([])
   const [includeFiles, setIncludeFiles] = useState(true)
   const [includeFolders, setIncludeFolders] = useState(true)
   const [includeHidden, setIncludeHidden] = useState(false)
@@ -187,6 +212,10 @@ export function CompareView(): ReactElement {
   const [selected, setSelected] = useState<string[]>([])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [allExpanded, setAllExpanded] = useState(false)
+  const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
+  const [typeFilter, setTypeFilter] = useState<FileKind | 'all'>('all')
+  const [scanSides, setScanSides] = useState<Sides>({ sources: [], targets: [] })
+  const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const jobRef = useRef<string | null>(null)
 
@@ -230,8 +259,35 @@ export function CompareView(): ReactElement {
     }
   }, [])
 
+  const selectionReference =
+    sourceSelection.length === 1 && !sourceSelection[0].isDirectory ? sourceSelection[0].path : null
+  const scopePaths = useMemo(() => {
+    const seen = new Set<string>()
+    const paths: string[] = []
+    for (const path of [...selectionPaths(sourceSelection), ...selectionPaths(targetSelection)]) {
+      if (seen.has(path)) continue
+      seen.add(path)
+      paths.push(path)
+    }
+    return paths
+  }, [sourceSelection, targetSelection])
+
   const groups = useMemo(() => result?.groups ?? [], [result])
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
+  const visibleGroups = useMemo(
+    () =>
+      groups
+        .map((group, index) => ({ group, index }))
+        .filter(({ group }) => {
+          if (groupKind !== 'all' && group.kind !== groupKind) return false
+          if (scanReference && !group.items.some((item) => item.path === scanReference)) return false
+          if (typeFilter !== 'all' && group.kind === 'file' && !matchesKind(group.items[0].name, false, typeFilter)) {
+            return false
+          }
+          return true
+        }),
+    [groups, groupKind, typeFilter, scanReference]
+  )
   const blockReason =
     selected.length === 0
       ? '每組先選主要保留，再勾選要清理的其他份'
@@ -240,15 +296,21 @@ export function CompareView(): ReactElement {
         : validation.errors[0] ?? ''
 
   const start = async () => {
+    if (scopePaths.length === 0) {
+      setError('請先在來源區勾選要比對的資料夾或檔案')
+      return
+    }
     setError('')
     setNotice('')
     setResult(null)
     setSelected([])
     setKeeps({})
+    setScanSides({ sources: selectionPaths(sourceSelection), targets: selectionPaths(targetSelection) })
+    setScanReference(selectionReference)
     setStatus('running')
     try {
       const jobId = await window.api.startCompare({
-        sources,
+        sources: scopePaths,
         exclusions: DEFAULT_EXCLUSIONS,
         includeHidden,
         includeFiles,
@@ -262,11 +324,6 @@ export function CompareView(): ReactElement {
       setStatus('error')
       setError((cause as Error).message)
     }
-  }
-
-  const addSource = async () => {
-    const path = await window.api.chooseDirectory()
-    if (path) setSources((current) => (current.includes(path) ? current : [...current, path]))
   }
 
   const openOperation = (type: 'move' | 'delete') => {
@@ -295,31 +352,44 @@ export function CompareView(): ReactElement {
       </div>
 
       <div className="compare-setup">
-        <div className="source-list">
-          {sources.map((source) => (
-            <span className="source-chip" key={source} title={source}>
-              <Icon name="folder" className="sm" />
-              <span>{source}</span>
-              <button
-                disabled={status === 'running'}
-                onClick={() => setSources((current) => current.filter((path) => path !== source))}
-                aria-label={`移除來源 ${source}`}
-              >
-                <Icon name="x" className="sm" />
-              </button>
-            </span>
-          ))}
-          <button className="btn small" disabled={status === 'running'} onClick={() => void addSource()}>
-            <Icon name="plus" className="sm" />加入資料夾
-          </button>
-          <button
-            className="btn small ghost"
-            disabled={!cwd || sources.includes(cwd) || status === 'running'}
-            onClick={() => setSources((current) => [...current, cwd])}
-          >
-            使用目前資料夾
-          </button>
+        <div className="setup-label">01 · 選擇比對範圍（左：來源、右：目標；目標留白則在來源內自我比對）</div>
+        <div className="dual-tree">
+          <CompareTree
+            title="來源區"
+            devices={devices}
+            selection={sourceSelection}
+            disabled={status === 'running'}
+            onToggle={(node) =>
+              setSourceSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
+            }
+            onClear={() => setSourceSelection([])}
+            onAddCurrent={
+              cwd
+                ? () => setSourceSelection((current) => toggleCompareSelection(current, cwd, true))
+                : undefined
+            }
+          />
+          <CompareTree
+            title="目標區"
+            devices={devices}
+            selection={targetSelection}
+            disabled={status === 'running'}
+            onToggle={(node) =>
+              setTargetSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
+            }
+            onClear={() => setTargetSelection([])}
+          />
         </div>
+        {selectionReference ? (
+          <div className="reference-hint">
+            <span className="badge blue">單檔參考模式</span>
+            <span>
+              以「{humanPathName(selectionReference)}」為基準，在目標區搜尋內容完全相同的檔案；目標區留白時只會比對
+              App 內其他已勾選來源。
+            </span>
+          </div>
+        ) : null}
+        <div className="setup-label">02 · 範圍與比對條件</div>
         <div className="compare-options">
           <label><input type="checkbox" checked={includeFiles} onChange={(event) => setIncludeFiles(event.target.checked)} />重複檔案</label>
           <label><input type="checkbox" checked={includeFolders} onChange={(event) => setIncludeFolders(event.target.checked)} />重複資料夾</label>
@@ -338,10 +408,11 @@ export function CompareView(): ReactElement {
             <option value="3">最多 3 層</option>
           </select>
           <span className="toolbar-spacer" />
+          <span className="badge gray">範圍 {scopePaths.length} 個路徑</span>
           {status === 'running' ? (
             <button className="btn" onClick={() => jobRef.current && void window.api.cancelCompare(jobRef.current)}>取消比對</button>
           ) : (
-            <button className="btn primary" disabled={sources.length === 0 || (!includeFiles && !includeFolders)} onClick={() => void start()}>
+            <button className="btn primary" disabled={scopePaths.length === 0 || (!includeFiles && !includeFolders)} onClick={() => void start()}>
               <Icon name="scan" className="sm" />開始比對
             </button>
           )}
@@ -368,37 +439,73 @@ export function CompareView(): ReactElement {
       ) : null}
 
       {result ? (
-        <div className="compare-summary">
-          <strong>{groups.length} 個重複群組</strong>
-          <span>{groups.reduce((sum, group) => sum + group.items.length, 0)} 份</span>
-          <span>掃描 {result.files.toLocaleString()} 檔案・{result.folders.toLocaleString()} 資料夾</span>
-          <span>快取命中 {result.cacheHits}</span>
-          <span>{result.durationMs} ms</span>
-          {result.skipped.length ? (
-            <span className="badge amber" title={result.skipped.map((item) => `${item.path}（${item.reason}）`).join('\n')}>略過 {result.skipped.length}</span>
-          ) : null}
-          <span className="toolbar-spacer" />
-          <button
-            className="btn small"
-            onClick={() => {
-              const next = !allExpanded
-              setAllExpanded(next)
-              setExpanded(Object.fromEntries(groups.map((group) => [group.id, next])))
-            }}
-          >
-            {allExpanded ? '全收合' : '全展開'}
-          </button>
-        </div>
+        <>
+          <div className="compare-summary">
+            <strong>{groups.length} 個重複群組</strong>
+            <span>{groups.reduce((sum, group) => sum + group.items.length, 0)} 份</span>
+            <span>待清理 <strong>{validation.selectedItems.length}</strong> 項</span>
+            <span>預估可釋放 <strong>{formatBytes(validation.selectedBytes)}</strong></span>
+            <span>掃描 {result.files.toLocaleString()} 檔案・{result.folders.toLocaleString()} 資料夾</span>
+            <span>快取命中 {result.cacheHits}</span>
+            <span>{result.durationMs} ms</span>
+            {result.skipped.length ? (
+              <span className="badge amber" title={result.skipped.map((item) => `${item.path}（${item.reason}）`).join('\n')}>略過 {result.skipped.length}</span>
+            ) : null}
+            <span className="toolbar-spacer" />
+            <button
+              className="btn small"
+              onClick={() => {
+                const next = !allExpanded
+                setAllExpanded(next)
+                setExpanded(Object.fromEntries(groups.map((group) => [group.id, next])))
+              }}
+            >
+              {allExpanded ? '全收合' : '全展開'}
+            </button>
+          </div>
+          <div className="filter-bar">
+            <div className="view-switch">
+              <button className={groupKind === 'all' ? 'active' : ''} onClick={() => setGroupKind('all')}>全部群組</button>
+              <button className={groupKind === 'file' ? 'active' : ''} onClick={() => setGroupKind('file')}>僅檔案</button>
+              <button className={groupKind === 'folder' ? 'active' : ''} onClick={() => setGroupKind('folder')}>僅資料夾</button>
+            </div>
+            <div className="type-chips">
+              {typeFilters.map((filter) => (
+                <button
+                  key={filter.value}
+                  className={`type-chip${typeFilter === filter.value ? ' active' : ''}`}
+                  onClick={() => setTypeFilter(filter.value)}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            {scanReference ? (
+              <span className="badge blue" title={scanReference}>
+                參考檔案：{humanPathName(scanReference)}
+              </span>
+            ) : null}
+            <span className="toolbar-spacer" />
+            <span className="badge gray">顯示 {visibleGroups.length} / {groups.length} 組</span>
+          </div>
+        </>
       ) : null}
 
       <div className="compare-results">
         {status === 'idle' || status === 'cancelled' ? (
-          <div className="empty-state"><Icon name="scan" /><strong>{status === 'cancelled' ? '比對已取消' : '加入一個或多個資料夾開始比對'}</strong><span>單一資料夾也會比對夾內的重複項目</span></div>
+          <div className="empty-state"><Icon name="scan" /><strong>{status === 'cancelled' ? '比對已取消' : '在來源區勾選資料夾或檔案開始比對'}</strong><span>目標區留白時，會在來源範圍內自我比對</span></div>
         ) : null}
         {status === 'done' && groups.length === 0 ? (
-          <div className="empty-state"><Icon name="check" /><strong>沒有找到完全重複的項目</strong><span>部分重複資料夾不會列入，避免誤判</span></div>
+          <div className="empty-state">
+            <Icon name="check" />
+            <strong>{scanReference ? '沒有找到其他相同內容的檔案' : '沒有找到完全重複的項目'}</strong>
+            <span>{scanReference ? '可調整目標區或關閉嚴格模式後重試' : '部分重複資料夾不會列入，避免誤判'}</span>
+          </div>
         ) : null}
-        {groups.map((group, index) => (
+        {status === 'done' && groups.length > 0 && visibleGroups.length === 0 ? (
+          <div className="empty-state"><Icon name="scan" /><strong>目前篩選條件沒有符合的群組</strong><span>切換群組類型或檔案類型即可看到其他結果</span></div>
+        ) : null}
+        {visibleGroups.map(({ group, index }) => (
           <GroupCard
             key={group.id}
             group={group}
@@ -408,6 +515,7 @@ export function CompareView(): ReactElement {
             expanded={expanded[group.id] ?? false}
             invalid={selected.length > 0 && validation.invalidGroups.includes(group.id)}
             devices={devices}
+            sides={scanSides}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
               setKeeps((current) => ({ ...current, [group.id]: path }))

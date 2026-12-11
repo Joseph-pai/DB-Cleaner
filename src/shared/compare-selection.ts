@@ -8,7 +8,7 @@ export interface CompareSelectionValidation {
   selectedBytes: number
 }
 
-function isWithin(root: string, target: string): boolean {
+export function isSameOrWithin(root: string, target: string): boolean {
   const normalize = (path: string) => {
     const value = path.replace(/[\\/]+$/, '')
     return /^[a-zA-Z]:[\\/]/.test(value) ? value.toLowerCase() : value
@@ -29,7 +29,7 @@ export function validateCompareSelection(
   const selectedItems = allItems.filter((item) => selected.has(item.path))
   const selectedFolders = selectedItems.filter((item) => item.isDirectory)
   const effectivelySelected = (item: CompareItem) =>
-    selected.has(item.path) || selectedFolders.some((folder) => isWithin(folder.path, item.path))
+    selected.has(item.path) || selectedFolders.some((folder) => isSameOrWithin(folder.path, item.path))
 
   const errors: string[] = []
   const invalidGroups = new Set<string>()
