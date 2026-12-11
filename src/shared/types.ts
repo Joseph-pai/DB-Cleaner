@@ -11,6 +11,7 @@ export interface DeviceInfo {
   removable: boolean
   totalBytes: number | null
   freeBytes: number | null
+  readOnly?: boolean
 }
 
 export interface FileEntry {

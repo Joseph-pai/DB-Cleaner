@@ -10,7 +10,12 @@ const CACHE_TTL_MS = 8000
 let cachedDevices: DeviceInfo[] = []
 let cachedAt = 0
 
-async function volumeStats(path: string): Promise<{ totalBytes: number | null; freeBytes: number | null }> {
+interface VolumeInfo {
+  totalBytes: number | null
+  freeBytes: number | null
+}
+
+async function volumeInfo(path: string): Promise<VolumeInfo> {
   try {
     const stats = await statfs(path)
     return {
@@ -22,9 +27,27 @@ async function volumeStats(path: string): Promise<{ totalBytes: number | null; f
   }
 }
 
+/** 唯讀卷與安裝映像無法清理，不列入裝置清單 */
+export function shouldSkipVolume(input: { readOnly: boolean; diskImage: boolean }): boolean {
+  return input.readOnly || input.diskImage
+}
+
+/** 由 diskutil 判斷掛載卷是否唯讀或為磁碟映像（DMG／ISO） */
+async function volumeTraits(path: string): Promise<{ readOnly: boolean; diskImage: boolean }> {
+  try {
+    const { stdout } = await execFileAsync('diskutil', ['info', path], { timeout: 3000 })
+    return {
+      readOnly: /Read-Only Volume:\s+Yes/i.test(stdout),
+      diskImage: /Disk Image/i.test(stdout)
+    }
+  } catch {
+    return { readOnly: false, diskImage: false }
+  }
+}
+
 async function listMacDevices(): Promise<DeviceInfo[]> {
   const devices: DeviceInfo[] = []
-  const rootStats = await volumeStats('/')
+  const rootStats = await volumeInfo('/')
   devices.push({ id: '/', name: '本機磁碟', path: '/', kind: 'local', removable: false, ...rootStats })
 
   try {
@@ -39,8 +62,19 @@ async function listMacDevices(): Promise<DeviceInfo[]> {
       } catch {
         continue // 已拔除的掛載點殘留
       }
-      const stats = await volumeStats(path)
-      devices.push({ id: path, name, path, kind: 'removable', removable: true, ...stats })
+      const traits = await volumeTraits(path)
+      // 掛載的 DMG／唯讀安裝映像不列入，避免誤認為可清理的外接硬碟
+      if (shouldSkipVolume(traits)) continue
+      const stats = await volumeInfo(path)
+      devices.push({
+        id: path,
+        name,
+        path,
+        kind: 'removable',
+        removable: true,
+        readOnly: traits.readOnly,
+        ...stats
+      })
     }
   } catch {
     // /Volumes 無法讀取時僅顯示本機磁碟
@@ -92,9 +126,9 @@ async function listWindowsDevices(): Promise<DeviceInfo[]> {
     } catch {
       continue
     }
+    const stats = await volumeInfo(path)
     const driveType = row?.DriveType ?? 3
     const kind = driveType === 2 ? 'removable' : driveType === 4 ? 'network' : 'local'
-    const stats = await volumeStats(path)
     devices.push({
       id: letter,
       name: row?.VolumeName ? `${row.VolumeName} (${letter})` : letter,
@@ -108,7 +142,7 @@ async function listWindowsDevices(): Promise<DeviceInfo[]> {
 }
 
 async function listLinuxDevices(): Promise<DeviceInfo[]> {
-  const stats = await volumeStats('/')
+  const stats = await volumeInfo('/')
   return [{ id: '/', name: '根目錄', path: '/', kind: 'local', removable: false, ...stats }]
 }
 
