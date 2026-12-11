@@ -15,6 +15,7 @@ import type { TranslationKey } from '../../../shared/i18n'
 import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
 import { isSameOrWithin, validateCompareSelection } from '../../../shared/compare-selection'
+import { sortCompareGroups, type CompareSort } from '../../../shared/compare-sort'
 import { selectionPaths, toggleCompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import {
   MAX_CUSTOM_TYPES,
@@ -237,6 +238,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [allExpanded, setAllExpanded] = useState(false)
   const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
+  const [resultSort, setResultSort] = useState<CompareSort>('size')
   const [addingType, setAddingType] = useState(false)
   const [draftType, setDraftType] = useState('')
   const [typeError, setTypeError] = useState('')
@@ -313,24 +315,23 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
 
   const groups = useMemo(() => result?.groups ?? [], [result])
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
-  const visibleGroups = useMemo(
-    () =>
-      groups
-        .map((group, index) => ({ group, index }))
-        .filter(({ group }) => {
-          if (groupKind !== 'all' && group.kind !== groupKind) return false
-          if (scanReference && !group.items.some((item) => item.path === scanReference)) return false
-          if (typeFilter !== 'all' && group.kind === 'file') {
-            const name = group.items[0].name
-            const matched = typeFilter.startsWith('ext:')
-              ? matchesExtension(name, false, typeFilter.slice(4))
-              : matchesKind(name, false, typeFilter as FileKind)
-            if (!matched) return false
-          }
-          return true
-        }),
-    [groups, groupKind, typeFilter, scanReference]
-  )
+  const visibleGroups = useMemo(() => {
+    const filtered = groups
+      .map((group, index) => ({ group, index }))
+      .filter(({ group }) => {
+        if (groupKind !== 'all' && group.kind !== groupKind) return false
+        if (scanReference && !group.items.some((item) => item.path === scanReference)) return false
+        if (typeFilter !== 'all' && group.kind === 'file') {
+          const name = group.items[0].name
+          const matched = typeFilter.startsWith('ext:')
+            ? matchesExtension(name, false, typeFilter.slice(4))
+            : matchesKind(name, false, typeFilter as FileKind)
+          if (!matched) return false
+        }
+        return true
+      })
+    return sortCompareGroups(filtered, resultSort)
+  }, [groups, groupKind, typeFilter, scanReference, resultSort])
   const blockReason = selected.length === 0 ? t('compareBlockNoSelection') : validation.errors[0] ?? ''
 
   const addCustomType = async () => {
@@ -701,6 +702,17 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               </span>
             ) : null}
             <span className="toolbar-spacer" />
+            <select
+              className="compact-select"
+              value={resultSort}
+              onChange={(event) => setResultSort(event.target.value as CompareSort)}
+              aria-label={t('compareSortLabel')}
+            >
+              <option value="size">{t('compareSortSize')}</option>
+              <option value="date-desc">{t('compareSortDateDesc')}</option>
+              <option value="date-asc">{t('compareSortDateAsc')}</option>
+              <option value="name">{t('compareSortName')}</option>
+            </select>
             <span className="badge gray">
               {t('compareShownGroups', { visible: visibleGroups.length, total: groups.length })}
             </span>
@@ -713,11 +725,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             <span>{t('compareNoFilterGroupsHint')}</span>
           </div>
         ) : null}
-        {visibleGroups.map(({ group, index }) => (
+        {visibleGroups.map(({ group }, position) => (
           <GroupCard
             key={group.id}
             group={group}
-            index={index}
+            index={position}
             keep={keeps[group.id]}
             selected={selected}
             expanded={expanded[group.id] ?? false}
