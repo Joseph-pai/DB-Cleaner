@@ -20,10 +20,12 @@ import {
   type ThumbnailSize
 } from '../../shared/media'
 import { useAppStore } from './store'
+import { useI18n } from './i18n'
 import { Icon, type IconName } from './components/Icon'
 import { HistoryView } from './components/HistoryView'
 import { CompareView } from './components/CompareView'
 import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
+import { SettingsModal } from './components/SettingsModal'
 import { Thumbnail } from './components/Thumbnail'
 import { AudioPlayer } from './components/AudioPlayer'
 
@@ -626,6 +628,7 @@ export default function App(): ReactElement {
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
   const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [skippedOpen, setSkippedOpen] = useState(false)
   const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
@@ -652,6 +655,8 @@ export default function App(): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const showHidden = useAppStore((state) => state.showHidden)
   const kindFilter = useAppStore((state) => state.kindFilter)
+  const autoplayAudio = useAppStore((state) => state.settings.autoplayAudio)
+  const { t } = useI18n()
   const {
     init,
     refreshDevices,
@@ -710,6 +715,7 @@ export default function App(): ReactElement {
       }
       if (event.key === 'Escape') {
         setInfoOpen(false)
+        setSettingsOpen(false)
         setSkippedOpen(false)
         setOperation(null)
         return
@@ -819,7 +825,7 @@ export default function App(): ReactElement {
           <div className="brand-mark">DB</div>
           <div>
             <div className="brand-name">DB-Cleaner</div>
-            <div className="brand-sub">本機與外接裝置整理</div>
+            <div className="brand-sub">{t('appSubtitle')}</div>
           </div>
         </div>
 
@@ -851,23 +857,23 @@ export default function App(): ReactElement {
         <nav className="mode-tabs">
           <button className={`mode-tab${mode === 'browse' ? ' active' : ''}`} onClick={() => setMode('browse')}>
             <Icon name="folder" className="sm" />
-            檔案瀏覽與整理
+            {t('modeBrowse')}
           </button>
           <button className={`mode-tab${mode === 'compare' ? ' active' : ''}`} onClick={() => setMode('compare')}>
             <Icon name="scan" className="sm" />
-            重複檔案比對
+            {t('modeCompare')}
           </button>
           <button className={`mode-tab${mode === 'history' ? ' active' : ''}`} onClick={() => setMode('history')}>
             <Icon name="trash" className="sm" />
-            清理紀錄
+            {t('modeHistory')}
           </button>
         </nav>
 
         <div className="top-actions">
-          <button className="icon-btn" title="說明" onClick={() => setInfoOpen(true)}>
+          <button className="icon-btn" title={t('about')} onClick={() => setInfoOpen(true)}>
             <Icon name="info" />
           </button>
-          <button className="icon-btn" title="設定（後續提供）" disabled>
+          <button className="icon-btn" title={t('settings')} onClick={() => setSettingsOpen(true)}>
             <Icon name="settings" />
           </button>
         </div>
@@ -877,12 +883,12 @@ export default function App(): ReactElement {
         <aside className="sidebar">
           <div className="panel-heading">
             <span>
-              裝置與目錄 <small>本機・外接</small>
+              {t('devicesHeading')} <small>{t('devicesLocalExternal')}</small>
             </span>
             <div className="head-actions">
               <button
                 className="icon-btn"
-                title="收合左側面板"
+                title={t('collapseLeftPanel')}
                 onClick={() => setLayout((prev) => ({ ...prev, leftCollapsed: true }))}
               >
                 <Icon name="panelLeft" className="sm" />
@@ -908,9 +914,9 @@ export default function App(): ReactElement {
           <section className="view">
             <div className="view-head">
               <div style={{ minWidth: 0 }}>
-                <div className="eyebrow">檔案瀏覽與整理</div>
+                <div className="eyebrow">{t('folderBrowseEyebrow')}</div>
                 <h1 className="view-title" title={cwd}>
-                  {currentName || '未選擇資料夾'}
+                  {currentName || t('noFolderSelected')}
                 </h1>
                 <div className="breadcrumb">
                   {crumbs.map((crumb, index) => (
@@ -928,7 +934,7 @@ export default function App(): ReactElement {
                     onClick={() => setLayout((prev) => ({ ...prev, leftCollapsed: false }))}
                   >
                     <Icon name="panelLeft" className="sm" />
-                    裝置面板
+                    {t('showDevicePanel')}
                   </button>
                 ) : null}
                 {layout.rightCollapsed ? (
@@ -937,7 +943,7 @@ export default function App(): ReactElement {
                     onClick={() => setLayout((prev) => ({ ...prev, rightCollapsed: false }))}
                   >
                     <Icon name="panelRight" className="sm" />
-                    詳細資訊
+                    {t('showDetails')}
                   </button>
                 ) : null}
               </div>
@@ -946,7 +952,7 @@ export default function App(): ReactElement {
             <div className="toolbar">
               <button className="btn" disabled={!cwd} onClick={() => setOperation({ type: 'create-folder' })}>
                 <Icon name="plus" className="sm" />
-                新增資料夾
+                {t('newFolder')}
               </button>
               <button
                 className="btn"
@@ -954,7 +960,7 @@ export default function App(): ReactElement {
                 onClick={() => setOperation({ type: 'copy', entries: operationEntries })}
               >
                 <Icon name="file" className="sm" />
-                複製
+                {t('copy')}
               </button>
               <button
                 className="btn"
@@ -962,14 +968,14 @@ export default function App(): ReactElement {
                 onClick={() => setOperation({ type: 'move', entries: operationEntries })}
               >
                 <Icon name="move" className="sm" />
-                移動
+                {t('move')}
               </button>
               <button
                 className="btn"
                 disabled={operationEntries.length !== 1}
                 onClick={() => setOperation({ type: 'rename', entries: operationEntries })}
               >
-                重新命名
+                {t('rename')}
               </button>
               <button
                 className="btn danger-ghost"
@@ -977,61 +983,61 @@ export default function App(): ReactElement {
                 onClick={() => setOperation({ type: 'delete', entries: operationEntries })}
               >
                 <Icon name="trash" className="sm" />
-                刪除
+                {t('deleteAction')}
               </button>
               <span className="toolbar-sep" />
               <button
                 className="btn soft"
                 onClick={() => void startScan()}
                 disabled={!cwd || scan.status === 'running'}
-                title="遞迴計算資料夾大小並回報略過項目"
+                title={t('scanFolderHint')}
               >
                 <Icon name="scan" className="sm" />
-                掃描此資料夾
+                {t('scanFolder')}
               </button>
               <button className="btn" onClick={() => void reloadDir()} disabled={loadingDir || !cwd}>
                 <Icon name="refresh" className="sm" />
-                重新整理
+                {t('refresh')}
               </button>
               <button className="btn" onClick={() => setShowHidden(!showHidden)}>
-                {showHidden ? '隱藏隱藏檔' : '顯示隱藏檔'}
+                {showHidden ? t('hideHidden') : t('showHidden')}
               </button>
               <select
                 className="compact-select"
                 value={kindFilter}
                 onChange={(event) => setKindFilter(event.target.value as FileKind | 'all')}
-                aria-label="類型篩選"
+                aria-label={t('typeFilter')}
               >
-                <option value="all">全部類型</option>
-                <option value="image">圖片</option>
-                <option value="audio">音訊</option>
-                <option value="video">影片</option>
-                <option value="document">文件</option>
+                <option value="all">{t('allTypes')}</option>
+                <option value="image">{t('images')}</option>
+                <option value="audio">{t('audio')}</option>
+                <option value="video">{t('video')}</option>
+                <option value="document">{t('documents')}</option>
               </select>
               <span className="toolbar-spacer" />
               <select
                 className="compact-select"
                 value={sort.key}
                 onChange={(event) => setSort(event.target.value as SortKey)}
-                aria-label="排序欄位"
+                aria-label={t('sortField')}
               >
-                <option value="name">名稱</option>
-                <option value="size">大小</option>
-                <option value="mtime">修改時間</option>
-                <option value="type">類型</option>
+                <option value="name">{t('sortName')}</option>
+                <option value="size">{t('sortSize')}</option>
+                <option value="mtime">{t('sortMtime')}</option>
+                <option value="type">{t('sortType')}</option>
               </select>
-              <button className="btn" onClick={toggleOrder} title={sort.order === 'asc' ? '目前升冪' : '目前降冪'}>
+              <button className="btn" onClick={toggleOrder} title={sort.order === 'asc' ? t('ascending') : t('descending')}>
                 <Icon name={sort.order === 'asc' ? 'asc' : 'desc'} className="sm" />
-                {sort.order === 'asc' ? '升冪' : '降冪'}
+                {sort.order === 'asc' ? t('ascending') : t('descending')}
               </button>
               <span className="toolbar-sep" />
-              <div className="view-switch" aria-label="檢視模式">
-                <button className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')}>列表</button>
-                <button className={viewMode === 'grid' ? 'active' : ''} onClick={() => setViewMode('grid')}>縮圖</button>
+              <div className="view-switch" aria-label={t('listView')}>
+                <button className={viewMode === 'list' ? 'active' : ''} onClick={() => setViewMode('list')}>{t('listView')}</button>
+                <button className={viewMode === 'grid' ? 'active' : ''} onClick={() => setViewMode('grid')}>{t('gridView')}</button>
               </div>
               {viewMode === 'grid' ? (
                 <label className="thumbnail-slider">
-                  <span>縮圖</span>
+                  <span>{t('thumbnails')}</span>
                   <input
                     type="range"
                     min={0}
@@ -1039,7 +1045,7 @@ export default function App(): ReactElement {
                     step={1}
                     value={THUMBNAIL_SIZES.indexOf(thumbnailSize)}
                     onChange={(event) => setThumbnailSize(THUMBNAIL_SIZES[Number(event.target.value)])}
-                    aria-label="縮圖尺寸"
+                    aria-label={t('thumbnails')}
                   />
                   <strong>{thumbnailSize}px</strong>
                 </label>
@@ -1050,9 +1056,9 @@ export default function App(): ReactElement {
             {dirError ? <div className="notice error">{dirError}</div> : null}
 
             <div className="file-meta-bar">
-              <strong>{entries.length.toLocaleString()}</strong> 個項目
+              <strong>{t('itemCount', { count: entries.length.toLocaleString() })}</strong>
               <span>·</span>
-              <span>選取 {selection.length} 項</span>
+              <span>{t('selectedCount', { count: selection.length })}</span>
             </div>
 
             {viewMode === 'grid' ? (
@@ -1073,10 +1079,10 @@ export default function App(): ReactElement {
 
         <aside className="inspector">
           <div className="panel-heading">
-            <span>詳細資訊</span>
+            <span>{t('showDetails')}</span>
             <button
               className="icon-btn"
-              title="收合右側面板"
+              title={t('collapseRightPanel')}
               onClick={() => setLayout((prev) => ({ ...prev, rightCollapsed: true }))}
             >
               <Icon name="panelRight" className="sm" />
@@ -1091,9 +1097,7 @@ export default function App(): ReactElement {
           ) : (
             <div style={{ padding: 16 }}>
               <p className="empty-hint">
-                {mode === 'compare'
-                  ? '重複比對的保留與清理都在中央工作區操作。為避免誤刪，此面板不提供瀏覽項目的檔案操作。'
-                  : '本機刪除可從 App 隔離區還原；外接裝置請由系統垃圾桶手動還原；永久刪除無法復原。'}
+                {mode === 'compare' ? t('compareInspectorHint') : t('historyInspectorHint')}
               </p>
             </div>
           )}
@@ -1106,6 +1110,7 @@ export default function App(): ReactElement {
           track={playerTrack}
           playlist={playerPlaylist}
           collapsed={layout.playerCollapsed}
+          autoplay={autoplayAudio}
           onToggle={() => setLayout((prev) => ({ ...prev, playerCollapsed: !prev.playerCollapsed }))}
           onClose={() => {
             setPlayerTrack(null)
@@ -1130,6 +1135,10 @@ export default function App(): ReactElement {
 
       {skippedOpen ? <SkippedDialog onClose={() => setSkippedOpen(false)} /> : null}
 
+      {settingsOpen ? (
+        <SettingsModal onClose={() => setSettingsOpen(false)} onResetLayout={() => setLayout(DEFAULT_LAYOUT)} />
+      ) : null}
+
       {infoOpen ? (
         <div
           style={{
@@ -1153,7 +1162,7 @@ export default function App(): ReactElement {
             onClick={(event) => event.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ fontSize: 17 }}>關於 DB-Cleaner</strong>
+              <strong style={{ fontSize: 17 }}>{t('about')}</strong>
               <button className="icon-btn" onClick={() => setInfoOpen(false)} aria-label="關閉">
                 <Icon name="x" className="sm" />
               </button>

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { DeviceInfo, FileEntry, ScanProgress, ScanResult, SortKey, SortOrder } from '../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../shared/exclusions'
+import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/settings'
 import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
 
@@ -15,6 +16,7 @@ export interface ScanState {
 interface AppState {
   platform: string
   homeDir: string
+  settings: AppSettings
   devices: DeviceInfo[]
   devicesLoading: boolean
   cwd: string
@@ -34,6 +36,7 @@ interface AppState {
   scan: ScanState
   init: () => Promise<void>
   refreshDevices: () => Promise<void>
+  saveSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   openDir: (path: string) => Promise<void>
   reloadDir: () => Promise<void>
   toggleExpand: (path: string) => Promise<void>
@@ -62,6 +65,7 @@ async function loadDirectoryChildren(path: string, includeHidden: boolean): Prom
 export const useAppStore = create<AppState>((set, get) => ({
   platform: 'darwin',
   homeDir: '',
+  settings: DEFAULT_SETTINGS,
   devices: [],
   devicesLoading: true,
   cwd: '',
@@ -82,8 +86,12 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   async init() {
     try {
-      const [info, devices] = await Promise.all([window.api.appInfo(), window.api.listDevices()])
-      set({ platform: info.platform, homeDir: info.homeDir, devices, devicesLoading: false })
+      const [info, devices, settings] = await Promise.all([
+        window.api.appInfo(),
+        window.api.listDevices(),
+        window.api.getSettings().catch(() => DEFAULT_SETTINGS)
+      ])
+      set({ platform: info.platform, homeDir: info.homeDir, devices, settings, devicesLoading: false })
       const first = devices[0]
       if (first) {
         await get().openDir(first.path)
@@ -92,6 +100,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     } catch (error) {
       set({ devicesLoading: false, dirError: (error as Error).message })
     }
+  },
+
+  async saveSettings(patch) {
+    const settings = await window.api.updateSettings(patch)
+    set({ settings })
+    return settings
   },
 
   async refreshDevices() {
@@ -203,7 +217,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       const jobId = await window.api.startScan({
         roots: [root],
-        exclusions: DEFAULT_EXCLUSIONS,
+        exclusions: get().settings.useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden: false
       })
       set((state) => ({ scan: { ...state.scan, jobId } }))

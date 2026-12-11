@@ -192,6 +192,7 @@ function GroupCard({
 export function CompareView(): ReactElement {
   const cwd = useAppStore((state) => state.cwd)
   const devices = useAppStore((state) => state.devices)
+  const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
     cwd ? [{ path: cwd, isDirectory: true }] : []
@@ -311,7 +312,7 @@ export function CompareView(): ReactElement {
     try {
       const jobId = await window.api.startCompare({
         sources: scopePaths,
-        exclusions: DEFAULT_EXCLUSIONS,
+        exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden,
         includeFiles,
         includeFolders,

@@ -18,6 +18,7 @@ export function AudioPlayer({
   track,
   playlist,
   collapsed,
+  autoplay,
   onToggle,
   onClose,
   onChangeTrack
@@ -25,6 +26,7 @@ export function AudioPlayer({
   track: FileEntry
   playlist: FileEntry[]
   collapsed: boolean
+  autoplay: boolean
   onToggle: () => void
   onClose: () => void
   onChangeTrack: (entry: FileEntry) => void
@@ -36,6 +38,8 @@ export function AudioPlayer({
   const [currentTime, setCurrentTime] = useState(0)
   const [volume, setVolume] = useState(initialVolume)
   const [error, setError] = useState('')
+  const autoplayRef = useRef(autoplay)
+  autoplayRef.current = autoplay
 
   const currentIndex = useMemo(() => playlist.findIndex((entry) => entry.path === track.path), [playlist, track.path])
   const previous = currentIndex > 0 ? playlist[currentIndex - 1] : null
@@ -75,6 +79,7 @@ export function AudioPlayer({
     const audio = audioRef.current
     if (!audio || !source) return
     audio.volume = volume
+    if (!autoplayRef.current) return
     void audio.play().catch((reason: unknown) => {
       setPlaying(false)
       setError(`無法自動播放，請按播放鍵重試。${readableError(reason)}`)
