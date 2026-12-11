@@ -144,6 +144,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .file-row.active td:first-child { box-shadow: inset 3px 0 var(--blue); }
 .table-check { accent-color: var(--blue); width: 16px; height: 16px; cursor: pointer; }
 .file-name { display: flex; align-items: center; gap: 10px; color: #263248; font-weight: 550; min-width: 0; }
+.file-badges { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; flex: none; }
+.file-badges .badge { height: 18px; padding: 0 6px; font-size: 10px; }
+.file-name > span[title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-name > span { overflow: hidden; text-overflow: ellipsis; }
 .file-icon { width: 34px; height: 34px; border-radius: 8px; background: #eef2f8; display: grid; place-items: center; color: #607089; flex: none; }
 .file-icon.folder { background: var(--blue-soft); color: var(--blue); }

@@ -213,6 +213,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
   const customTypes = useAppStore((state) => state.settings.customFileTypes)
   const saveSettings = useAppStore((state) => state.saveSettings)
+  const compareRequest = useAppStore((state) => state.compareRequest)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
     cwd ? [{ path: cwd, isDirectory: true }] : []
@@ -249,10 +250,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const seededRef = useRef(Boolean(cwd))
 
   useEffect(() => {
-    if (seededRef.current || !cwd) return
+    if (seededRef.current || !cwd || compareRequest) return
     seededRef.current = true
     setSourceSelection([{ path: cwd, isDirectory: true }])
-  }, [cwd])
+  }, [cwd, compareRequest])
 
   useEffect(() => {
     const offProgress = window.api.onCompareProgress((payload) => {
@@ -364,8 +365,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     }
   }
 
-  const start = async () => {
-    if (scopePaths.length === 0) {
+  const runCompare = async (paths: string[], sides: Sides, reference: string | null) => {
+    if (paths.length === 0) {
       setError(t('compareSelectSourcesFirst'))
       return
     }
@@ -374,12 +375,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setResult(null)
     setSelected([])
     setKeeps({})
-    setScanSides({ sources: selectionPaths(sourceSelection), targets: selectionPaths(targetSelection) })
-    setScanReference(selectionReference)
+    setScanSides(sides)
+    setScanReference(reference)
     setStatus('running')
     try {
       const jobId = await window.api.startCompare({
-        sources: scopePaths,
+        sources: paths,
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden,
         includeFiles,
@@ -394,6 +395,30 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setError((cause as Error).message)
     }
   }
+
+  const start = () =>
+    runCompare(
+      scopePaths,
+      { sources: selectionPaths(sourceSelection), targets: selectionPaths(targetSelection) },
+      selectionReference
+    )
+
+  const runCompareRef = useRef(runCompare)
+  runCompareRef.current = runCompare
+  const handledRequestRef = useRef(0)
+
+  useEffect(() => {
+    if (!compareRequest || compareRequest.nonce === handledRequestRef.current) return
+    handledRequestRef.current = compareRequest.nonce
+    const { reference, scope } = compareRequest
+    setSourceSelection([{ path: reference, isDirectory: false }])
+    setTargetSelection(scope ? [{ path: scope, isDirectory: true }] : [])
+    void runCompareRef.current(
+      scope ? [reference, scope] : [reference],
+      { sources: [reference], targets: scope ? [scope] : [] },
+      reference
+    )
+  }, [compareRequest])
 
   const openOperation = (type: 'move' | 'delete') => {
     if (!validation.valid) return

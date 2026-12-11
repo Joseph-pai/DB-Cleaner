@@ -15,10 +15,12 @@ import {
   isAudioCandidate,
   isSupportedAudio,
   isSupportedImage,
+  previewSupport,
   THUMBNAIL_SIZES,
   unsupportedAudioMessage,
   type ThumbnailSize
 } from '../../shared/media'
+import { isProtectedPath } from '../../shared/protected-path'
 import { type TranslationKey } from '../../shared/i18n'
 import { useAppStore } from './store'
 import { useI18n, type Translate } from './i18n'
@@ -206,6 +208,8 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
+  const platform = useAppStore((state) => state.platform)
+  const devices = useAppStore((state) => state.devices)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
   const { t } = useI18n()
   const lastIndexRef = useRef<number | null>(null)
@@ -272,6 +276,13 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
             const checked = selection.includes(entry.path)
             const isActive = activeEntry?.path === entry.path
             const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
+            const hidden = entry.name.startsWith('.')
+            const protectedPath = isProtectedPath(
+              entry.path,
+              platform,
+              devices.map((device) => device.path)
+            )
+            const unsupported = previewSupport(entry) === 'unsupported'
             return (
               <tr
                 key={entry.path}
@@ -310,6 +321,13 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                       <Icon name={icon.name} />
                     </span>
                     <span title={entry.path}>{entry.name}</span>
+                    {hidden || protectedPath || unsupported ? (
+                      <span className="file-badges">
+                        {hidden ? <span className="badge gray">{t('badgeHidden')}</span> : null}
+                        {protectedPath ? <span className="badge red">{t('badgeProtected')}</span> : null}
+                        {unsupported ? <span className="badge red">{t('badgeUnsupported')}</span> : null}
+                      </span>
+                    ) : null}
                   </div>
                 </td>
                 <td>{formatBytes(size)}</td>
@@ -416,16 +434,29 @@ function FileGrid({
 function Inspector({
   onMove,
   onDelete,
-  onPlay
+  onPlay,
+  onSearchDuplicates
 }: {
   onMove: (entry: FileEntry) => void
   onDelete: (entry: FileEntry) => void
   onPlay: (entry: FileEntry) => void
+  onSearchDuplicates: (entry: FileEntry) => void
 }): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const folderSizes = useAppStore((state) => state.folderSizes)
+  const platform = useAppStore((state) => state.platform)
+  const devices = useAppStore((state) => state.devices)
   const { t } = useI18n()
   const icon = activeEntry ? entryIcon(activeEntry) : null
+  const hidden = Boolean(activeEntry?.name.startsWith('.'))
+  const protectedPath = activeEntry
+    ? isProtectedPath(
+        activeEntry.path,
+        platform,
+        devices.map((device) => device.path)
+      )
+    : false
+  const unsupported = activeEntry ? previewSupport(activeEntry) === 'unsupported' : false
 
   return (
     <>
@@ -441,6 +472,13 @@ function Inspector({
                 <Icon name={icon?.name ?? 'file'} />
               </span>
               <strong>{activeEntry.name}</strong>
+              {hidden || protectedPath || unsupported ? (
+                <span className="file-badges">
+                  {hidden ? <span className="badge gray">{t('badgeHidden')}</span> : null}
+                  {protectedPath ? <span className="badge red">{t('badgeProtected')}</span> : null}
+                  {unsupported ? <span className="badge red">{t('badgeUnsupported')}</span> : null}
+                </span>
+              ) : null}
             </div>
             {isSupportedImage(activeEntry.ext) && !activeEntry.isDirectory ? (
               <Thumbnail entry={activeEntry} size={256} eager className="inspect-thumbnail" />
@@ -479,6 +517,12 @@ function Inspector({
           <div className="inspect-section">
             <h3>{t('actionColumn')}</h3>
             <div className="inspect-actions">
+              {!activeEntry.isDirectory ? (
+                <button className="btn soft" onClick={() => onSearchDuplicates(activeEntry)}>
+                  <Icon name="scan" className="sm" />
+                  {t('searchDuplicates')}
+                </button>
+              ) : null}
               {!activeEntry.isDirectory && isAudioCandidate(activeEntry.ext) ? (
                 <button className="btn soft" onClick={() => onPlay(activeEntry)}>
                   <Icon name="play" className="sm" />
@@ -685,8 +729,15 @@ export default function App(): ReactElement {
     setSort,
     toggleOrder,
     setShowHidden,
-    setKindFilter
+    setKindFilter,
+    requestDuplicateSearch
   } = useAppStore.getState()
+
+  const searchDuplicates = (entry: FileEntry) => {
+    if (!cwd) return
+    requestDuplicateSearch(entry.path, cwd)
+    setMode('compare')
+  }
 
   const playAudio = (entry: FileEntry) => {
     const unsupported = unsupportedAudioMessage(entry.ext)
@@ -1112,6 +1163,7 @@ export default function App(): ReactElement {
               onMove={(entry) => setOperation({ type: 'move', entries: [entry] })}
               onDelete={(entry) => setOperation({ type: 'delete', entries: [entry] })}
               onPlay={playAudio}
+              onSearchDuplicates={searchDuplicates}
             />
           ) : (
             <div style={{ padding: 16 }}>

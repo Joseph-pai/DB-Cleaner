@@ -64,6 +64,19 @@ export function mediaMimeType(extension: string): string {
   return MIME_TYPES[normalizeExtension(extension)] ?? 'application/octet-stream'
 }
 
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm'])
+
+/** 檔案在 App 內能否預覽；資料夾與非媒體檔回傳 null（不顯示徽章） */
+export function previewSupport(file: {
+  isDirectory: boolean
+  ext: string
+}): 'ok' | 'unsupported' | null {
+  if (file.isDirectory) return null
+  if (isSupportedImage(file.ext) || isSupportedAudio(file.ext)) return 'ok'
+  if (isAudioCandidate(file.ext)) return 'unsupported'
+  return VIDEO_EXTENSIONS.has(normalizeExtension(file.ext)) ? 'unsupported' : null
+}
+
 export function isThumbnailSize(value: unknown): value is ThumbnailSize {
   return typeof value === 'number' && THUMBNAIL_SIZES.includes(value as ThumbnailSize)
 }

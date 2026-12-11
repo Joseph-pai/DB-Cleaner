@@ -35,8 +35,11 @@ interface AppState {
   kindFilter: FileKind | 'all'
   folderSizes: Record<string, number>
   scan: ScanState
+  /** 由瀏覽頁「搜尋重複」帶入的單檔參考請求 */
+  compareRequest: { reference: string; scope: string; nonce: number } | null
   init: () => Promise<void>
   refreshDevices: () => Promise<void>
+  requestDuplicateSearch: (reference: string, scope: string) => void
   saveSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   openDir: (path: string) => Promise<void>
   reloadDir: () => Promise<void>
@@ -84,6 +87,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   kindFilter: 'all',
   folderSizes: {},
   scan: { status: 'idle', jobId: null, progress: null, result: null, error: null },
+  compareRequest: null,
+
+  requestDuplicateSearch(reference, scope) {
+    set({ compareRequest: { reference, scope, nonce: Date.now() } })
+  },
 
   async init() {
     try {
