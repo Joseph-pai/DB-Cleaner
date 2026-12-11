@@ -4,12 +4,14 @@ import type {
   CompareItem,
   CompareProgress,
   CompareResult,
+  DeviceInfo,
   FileEntry,
   OperationGuard,
   OperationGuardItem
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import { fileExtension, formatBytes, formatDate } from '../../../shared/format'
+import { isExternalPath } from '../../../shared/device-path'
 import { validateCompareSelection } from '../../../shared/compare-selection'
 import { useAppStore } from '../store'
 import { Icon } from './Icon'
@@ -71,6 +73,7 @@ function GroupCard({
   selected,
   expanded,
   invalid,
+  devices,
   onKeep,
   onSelect,
   onExpand
@@ -81,10 +84,13 @@ function GroupCard({
   selected: string[]
   expanded: boolean
   invalid: boolean
+  devices: DeviceInfo[]
   onKeep: (path: string) => void
   onSelect: (path: string) => void
   onExpand: () => void
 }): ReactElement {
+  const keepItem = group.items.find((item) => item.path === keep)
+  const keepExternal = Boolean(keepItem && isExternalPath(devices, keepItem.path))
   return (
     <article className={`compare-group${invalid ? ' invalid' : ''}`}>
       <div className="compare-group-head">
@@ -103,6 +109,9 @@ function GroupCard({
       {expanded ? (
         <div className="compare-group-body">
           <div className="keep-hint">請手動選擇一份「主要保留」，再勾選其他份清理。系統不會自動建議或預選。</div>
+          {keepExternal ? (
+            <div className="notice error">主要保留位於外接裝置，拔除後本機將沒有可用副本。</div>
+          ) : null}
           {group.items.map((item) => {
             const isKeep = keep === item.path
             return (
@@ -115,6 +124,9 @@ function GroupCard({
                   aria-label={`主要保留 ${item.path}`}
                 />
                 <span className={isKeep ? 'badge green' : 'badge gray'}>{isKeep ? '主要保留' : '設為保留'}</span>
+                <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'blue'}`}>
+                  {isExternalPath(devices, item.path) ? '外接' : '本機'}
+                </span>
                 <div className="compare-path" title={item.path}>
                   <strong>{item.path}</strong>
                   <small>
@@ -391,6 +403,7 @@ export function CompareView(): ReactElement {
             selected={selected}
             expanded={expanded[group.id] ?? false}
             invalid={selected.length > 0 && validation.invalidGroups.includes(group.id)}
+            devices={devices}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
               setKeeps((current) => ({ ...current, [group.id]: path }))

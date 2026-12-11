@@ -8,6 +8,7 @@ import type {
   OperationItemResult
 } from '../../../shared/types'
 import { formatBytes } from '../../../shared/format'
+import { isExternalPath } from '../../../shared/device-path'
 import { Icon } from './Icon'
 
 export type OperationDialogRequest =
@@ -26,16 +27,6 @@ interface Props {
   devices: DeviceInfo[]
   onClose: () => void
   onCompleted: (message: string) => void
-}
-
-function isExternalPath(path: string, devices: DeviceInfo[]): boolean {
-  const device = devices
-    .filter((item) => {
-      const root = item.path
-      return path === root || path.startsWith(root.endsWith('/') || root.endsWith('\\') ? root : `${root}/`) || path.startsWith(`${root}\\`)
-    })
-    .sort((a, b) => b.path.length - a.path.length)[0]
-  return Boolean(device && (device.removable || device.kind !== 'local'))
 }
 
 function resultLabel(result: OperationItemResult): string {
@@ -238,7 +229,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
         {request.type === 'delete' && pendingPermanent.length === 0 ? (
           <div className="delete-route-list">
             {entries.map((entry) => {
-              const external = isExternalPath(entry.path, devices)
+              const external = isExternalPath(devices, entry.path)
               return (
                 <div key={entry.path}>
                   <span className={`badge ${external ? 'amber' : 'blue'}`}>{external ? '外接' : '本機'}</span>
