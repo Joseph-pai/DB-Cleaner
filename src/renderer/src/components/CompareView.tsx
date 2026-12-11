@@ -243,6 +243,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [scanSides, setScanSides] = useState<Sides>({ sources: [], targets: [] })
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
+  const [resultsOpen, setResultsOpen] = useState(false)
   const jobRef = useRef<string | null>(null)
   const { t } = useI18n()
   const tRef = useRef(t)
@@ -267,6 +268,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setResult(payload)
       setStatus('done')
       setProgress(null)
+      setResultsOpen(true)
       setSelected([])
       setKeeps({})
       setExpanded({})
@@ -378,6 +380,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setError('')
     setNotice('')
     setResult(null)
+    setResultsOpen(false)
     setSelected([])
     setKeeps({})
     setScanSides(sides)
@@ -538,9 +541,62 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         </div>
       ) : null}
 
-      {result ? (
-        <>
-          <div className="compare-summary">
+      {status === 'idle' || status === 'cancelled' || (status === 'done' && groups.length === 0) ? (
+        <div className="compare-results">
+          <div className="empty-state">
+            <Icon name={status === 'cancelled' ? 'refresh' : status === 'done' ? 'check' : 'scan'} />
+            <strong>
+              {status === 'cancelled'
+                ? t('compareCancelled')
+                : status === 'done'
+                  ? scanReference
+                    ? t('compareNoSameReference')
+                    : t('compareNoDuplicates')
+                  : t('compareIdleTitle')}
+            </strong>
+            <span>
+              {status === 'done'
+                ? scanReference
+                  ? t('compareNoSameHint')
+                  : t('compareNoDuplicatesHint')
+                : t('compareIdleHint')}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {result && !resultsOpen ? (
+        <div className="result-closed-card">
+          <div>
+            <strong>{t('compareGroupsCount', { count: groups.length })}</strong>
+            <span>{t('compareCopies', { count: groups.reduce((sum, group) => sum + group.items.length, 0) })}</span>
+            <span>
+              {t('comparePendingClean')} <strong>{validation.selectedItems.length}</strong> {t('compareUnitItems')}
+            </span>
+            <span>
+              {t('compareReclaim')} <strong>{formatBytes(validation.selectedBytes)}</strong>
+            </span>
+          </div>
+          <button className="btn primary" onClick={() => setResultsOpen(true)}>
+            {t('compareViewResults')}
+          </button>
+        </div>
+      ) : null}
+
+      {result && resultsOpen ? (
+        <div className="result-modal-backdrop">
+          <div className="result-modal" role="dialog" aria-modal="true" aria-label={t('compareResultsTitle')}>
+            <div className="result-modal-head">
+              <Icon name="scan" />
+              <strong>{t('compareResultsTitle')}</strong>
+              <span className="badge gray">{t('compareGroupsCount', { count: groups.length })}</span>
+              <span className="toolbar-spacer" />
+              <button className="btn small" onClick={() => setResultsOpen(false)}>
+                {t('compareCloseResults')}
+              </button>
+            </div>
+            <div className="result-modal-body">
+              <div className="compare-summary">
             <strong>{t('compareGroupsCount', { count: groups.length })}</strong>
             <span>{t('compareCopies', { count: groups.reduce((sum, group) => sum + group.items.length, 0) })}</span>
             <span>
@@ -649,24 +705,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               {t('compareShownGroups', { visible: visibleGroups.length, total: groups.length })}
             </span>
           </div>
-        </>
-      ) : null}
-
-      <div className="compare-results">
-        {status === 'idle' || status === 'cancelled' ? (
-          <div className="empty-state">
-            <Icon name="scan" />
-            <strong>{status === 'cancelled' ? t('compareCancelled') : t('compareIdleTitle')}</strong>
-            <span>{t('compareIdleHint')}</span>
-          </div>
-        ) : null}
-        {status === 'done' && groups.length === 0 ? (
-          <div className="empty-state">
-            <Icon name="check" />
-            <strong>{scanReference ? t('compareNoSameReference') : t('compareNoDuplicates')}</strong>
-            <span>{scanReference ? t('compareNoSameHint') : t('compareNoDuplicatesHint')}</span>
-          </div>
-        ) : null}
+          <div className="compare-results">
         {status === 'done' && groups.length > 0 && visibleGroups.length === 0 ? (
           <div className="empty-state">
             <Icon name="scan" />
@@ -693,23 +732,27 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             onSelect={(path) => setSelected((current) => current.includes(path) ? current.filter((item) => item !== path) : [...current, path])}
           />
         ))}
-      </div>
+          </div>
+            </div>
 
-      {result && groups.length > 0 ? (
-        <div className="compare-actionbar">
-          <span>
-            {t('compareSelectedLabel')} <strong>{validation.selectedItems.length}</strong>{' '}
-            {t('compareUnitItems')}
-          </span>
-          <span>
-            {t('compareRealSize')} <strong>{formatBytes(validation.selectedBytes)}</strong>
-          </span>
-          <span className={validation.valid ? 'selection-valid' : 'selection-warning'}>
-            {validation.valid ? t('compareKeepValid') : blockReason}
-          </span>
-          <span className="toolbar-spacer" />
-          <button className="btn" disabled={!validation.valid} onClick={() => openOperation('move')}><Icon name="move" className="sm" />{t('moveTo')}</button>
-          <button className="btn danger" disabled={!validation.valid} onClick={() => openOperation('delete')}><Icon name="trash" className="sm" />{t('compareDeleteSelected')}</button>
+            {groups.length > 0 ? (
+              <div className="compare-actionbar">
+                <span>
+                  {t('compareSelectedLabel')} <strong>{validation.selectedItems.length}</strong>{' '}
+                  {t('compareUnitItems')}
+                </span>
+                <span>
+                  {t('compareRealSize')} <strong>{formatBytes(validation.selectedBytes)}</strong>
+                </span>
+                <span className={validation.valid ? 'selection-valid' : 'selection-warning'}>
+                  {validation.valid ? t('compareKeepValid') : blockReason}
+                </span>
+                <span className="toolbar-spacer" />
+                <button className="btn" disabled={!validation.valid} onClick={() => openOperation('move')}><Icon name="move" className="sm" />{t('moveTo')}</button>
+                <button className="btn danger" disabled={!validation.valid} onClick={() => openOperation('delete')}><Icon name="trash" className="sm" />{t('compareDeleteSelected')}</button>
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -722,6 +765,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           onCompleted={(message) => {
             setNotice(t('compareClearedNotice', { message }))
             setResult(null)
+            setResultsOpen(false)
             setSelected([])
             setKeeps({})
             setStatus('idle')
