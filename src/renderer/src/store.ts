@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { DeviceInfo, FileEntry, ScanProgress, ScanResult, SortKey, SortOrder } from '../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../shared/exclusions'
+import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
 
 export interface ScanState {
@@ -27,6 +28,8 @@ interface AppState {
   loadingChildren: string[]
   activeEntry: FileEntry | null
   selection: string[]
+  showHidden: boolean
+  kindFilter: FileKind | 'all'
   folderSizes: Record<string, number>
   scan: ScanState
   init: () => Promise<void>
@@ -38,6 +41,10 @@ interface AppState {
   toggleOrder: () => void
   setActive: (entry: FileEntry | null) => void
   toggleChecked: (path: string) => void
+  setSelection: (paths: string[]) => void
+  selectAllVisible: () => void
+  setShowHidden: (visible: boolean) => void
+  setKindFilter: (kind: FileKind | 'all') => void
   startScan: (path?: string) => Promise<void>
   cancelScan: () => Promise<void>
   handleScanProgress: (progress: ScanProgress) => void
@@ -46,8 +53,8 @@ interface AppState {
   handleScanCancelled: (jobId: string) => void
 }
 
-async function loadDirectoryChildren(path: string): Promise<FileEntry[]> {
-  const result = await window.api.readDir(path)
+async function loadDirectoryChildren(path: string, includeHidden: boolean): Promise<FileEntry[]> {
+  const result = await window.api.readDir(path, includeHidden)
   const directories = result.entries.filter((entry) => entry.isDirectory)
   return sortEntries(directories, 'name', 'asc')
 }
@@ -68,6 +75,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadingChildren: [],
   activeEntry: null,
   selection: [],
+  showHidden: true,
+  kindFilter: 'all',
   folderSizes: {},
   scan: { status: 'idle', jobId: null, progress: null, result: null, error: null },
 
@@ -98,7 +107,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   async openDir(path) {
     set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null })
     try {
-      const result = await window.api.readDir(path)
+      const result = await window.api.readDir(path, get().showHidden)
       set({ entries: result.entries, skippedCount: result.skipped.length, loadingDir: false })
     } catch (error) {
       set({ entries: [], loadingDir: false, dirError: (error as Error).message })
@@ -119,7 +128,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().children[path]) return
     set((state) => ({ loadingChildren: [...state.loadingChildren, path] }))
     try {
-      const directories = await loadDirectoryChildren(path)
+      const directories = await loadDirectoryChildren(path, get().showHidden)
       set((state) => ({ children: { ...state.children, [path]: directories } }))
     } catch {
       set((state) => ({ children: { ...state.children, [path]: [] } }))
@@ -152,6 +161,27 @@ export const useAppStore = create<AppState>((set, get) => ({
         ? state.selection.filter((item) => item !== path)
         : [...state.selection, path]
     }))
+  },
+
+  setSelection(paths) {
+    set({ selection: paths })
+  },
+
+  selectAllVisible() {
+    const { entries, sort, kindFilter } = get()
+    const visible = sortEntries(entries, sort.key, sort.order).filter((entry) =>
+      matchesKind(entry.name, entry.isDirectory, kindFilter)
+    )
+    set({ selection: visible.map((entry) => entry.path) })
+  },
+
+  setShowHidden(visible) {
+    set({ showHidden: visible, children: {}, expanded: {}, selection: [] })
+    void get().reloadDir()
+  },
+
+  setKindFilter(kind) {
+    set({ kindFilter: kind, selection: [] })
   },
 
   async startScan(path) {

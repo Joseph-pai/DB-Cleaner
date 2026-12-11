@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { DeviceInfo, FileEntry, SortKey } from '../../shared/types'
 import { formatBytes, formatDate, fileTypeLabel } from '../../shared/format'
+import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
 import {
   isAudioCandidate,
@@ -194,9 +195,15 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const selection = useAppStore((state) => state.selection)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
-  const { openDir, setActive, toggleChecked, setSort } = useAppStore.getState()
+  const kindFilter = useAppStore((state) => state.kindFilter)
+  const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
+  const lastIndexRef = useRef<number | null>(null)
 
-  const sorted = useMemo(() => sortEntries(entries, sort.key, sort.order), [entries, sort])
+  const sorted = useMemo(
+    () => sortEntries(entries, sort.key, sort.order).filter((entry) => matchesKind(entry.name, entry.isDirectory, kindFilter)),
+    [entries, sort, kindFilter]
+  )
+  const allSelected = sorted.length > 0 && sorted.every((entry) => selection.includes(entry.path))
 
   const header = (key: SortKey, label: string, sortable = true) => (
     <th
@@ -222,8 +229,8 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>這個資料夾沒有項目</strong>
-        <span>可能為空，或內容受到權限限制</span>
+        <strong>{entries.length > 0 && kindFilter !== 'all' ? '沒有符合篩選的項目' : '這個資料夾沒有項目'}</strong>
+        <span>{entries.length > 0 && kindFilter !== 'all' ? '切換類型篩選即可看到其他項目' : '可能為空，或內容受到權限限制'}</span>
       </div>
     )
   }
@@ -233,7 +240,15 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
       <table className="file-table">
         <thead>
           <tr>
-            <th />
+            <th>
+              <input
+                type="checkbox"
+                className="table-check"
+                checked={allSelected}
+                onChange={() => setSelection(allSelected ? [] : sorted.map((entry) => entry.path))}
+                aria-label="全選目前項目"
+              />
+            </th>
             {header('name', '名稱')}
             {header('size', '大小')}
             {header('mtime', '修改時間')}
@@ -263,7 +278,18 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                     type="checkbox"
                     className="table-check"
                     checked={checked}
-                    onChange={() => toggleChecked(entry.path)}
+                    onChange={(event) => {
+                      const index = sorted.findIndex((item) => item.path === entry.path)
+                      const last = lastIndexRef.current
+                      const native = event.nativeEvent
+                      if (native instanceof MouseEvent && native.shiftKey && last !== null && last >= 0) {
+                        const [start, end] = last < index ? [last, index] : [index, last]
+                        setSelection(sorted.slice(start, end + 1).map((item) => item.path))
+                      } else {
+                        toggleChecked(entry.path)
+                      }
+                      lastIndexRef.current = index
+                    }}
                     aria-label={`選取 ${entry.name}`}
                   />
                 </td>
@@ -300,8 +326,12 @@ function FileGrid({
   const selection = useAppStore((state) => state.selection)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
+  const kindFilter = useAppStore((state) => state.kindFilter)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
-  const sorted = useMemo(() => sortEntries(entries, sort.key, sort.order), [entries, sort])
+  const sorted = useMemo(
+    () => sortEntries(entries, sort.key, sort.order).filter((entry) => matchesKind(entry.name, entry.isDirectory, kindFilter)),
+    [entries, sort, kindFilter]
+  )
 
   if (loading) {
     return <div className="empty-state"><Icon name="refresh" /><strong>正在讀取目錄…</strong></div>
@@ -310,8 +340,8 @@ function FileGrid({
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>這個資料夾沒有項目</strong>
-        <span>可能為空，或內容受到權限限制</span>
+        <strong>{entries.length > 0 && kindFilter !== 'all' ? '沒有符合篩選的項目' : '這個資料夾沒有項目'}</strong>
+        <span>{entries.length > 0 && kindFilter !== 'all' ? '切換類型篩選即可看到其他項目' : '可能為空，或內容受到權限限制'}</span>
       </div>
     )
   }
@@ -620,7 +650,19 @@ export default function App(): ReactElement {
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
   const activeEntry = useAppStore((state) => state.activeEntry)
-  const { init, refreshDevices, openDir, reloadDir, startScan, setSort, toggleOrder } = useAppStore.getState()
+  const showHidden = useAppStore((state) => state.showHidden)
+  const kindFilter = useAppStore((state) => state.kindFilter)
+  const {
+    init,
+    refreshDevices,
+    openDir,
+    reloadDir,
+    startScan,
+    setSort,
+    toggleOrder,
+    setShowHidden,
+    setKindFilter
+  } = useAppStore.getState()
 
   const playAudio = (entry: FileEntry) => {
     const unsupported = unsupportedAudioMessage(entry.ext)
@@ -648,6 +690,49 @@ export default function App(): ReactElement {
     localStorage.setItem('db-cleaner:view-mode', viewMode)
     localStorage.setItem('db-cleaner:thumbnail-size', String(thumbnailSize))
   }, [viewMode, thumbnailSize])
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      const typing =
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      if (typing) return
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+        if (mode === 'browse') {
+          event.preventDefault()
+          useAppStore.getState().selectAllVisible()
+        }
+        return
+      }
+      if (event.key === 'Escape') {
+        setInfoOpen(false)
+        setSkippedOpen(false)
+        setOperation(null)
+        return
+      }
+      if (mode !== 'browse') return
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        if (operationEntriesRef.current.length > 0) {
+          event.preventDefault()
+          setOperation({ type: 'delete', entries: operationEntriesRef.current })
+        }
+        return
+      }
+      if (event.key === ' ') {
+        const current = activeEntryRef.current
+        if (current && !current.isDirectory && isAudioCandidate(current.ext)) {
+          event.preventDefault()
+          playAudioRef.current(current)
+        }
+      }
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [mode])
 
   useEffect(() => {
     const offProgress = window.api.onScanProgress((progress) => useAppStore.getState().handleScanProgress(progress))
@@ -698,6 +783,12 @@ export default function App(): ReactElement {
   const activeDevice = deviceForPath(devices, cwd)
   const operationEntries =
     selection.length > 0 ? entries.filter((entry) => selection.includes(entry.path)) : activeEntry ? [activeEntry] : []
+  const operationEntriesRef = useRef<FileEntry[]>([])
+  operationEntriesRef.current = operationEntries
+  const activeEntryRef = useRef<FileEntry | null>(null)
+  activeEntryRef.current = activeEntry
+  const playAudioRef = useRef(playAudio)
+  playAudioRef.current = playAudio
   const crumbs = pathSegments(cwd, platform)
   const currentName = crumbs.length > 0 ? crumbs[crumbs.length - 1].label : cwd
   const workspaceClass = [
@@ -882,6 +973,21 @@ export default function App(): ReactElement {
                 <Icon name="refresh" className="sm" />
                 重新整理
               </button>
+              <button className="btn" onClick={() => setShowHidden(!showHidden)}>
+                {showHidden ? '隱藏隱藏檔' : '顯示隱藏檔'}
+              </button>
+              <select
+                className="compact-select"
+                value={kindFilter}
+                onChange={(event) => setKindFilter(event.target.value as FileKind | 'all')}
+                aria-label="類型篩選"
+              >
+                <option value="all">全部類型</option>
+                <option value="image">圖片</option>
+                <option value="audio">音訊</option>
+                <option value="video">影片</option>
+                <option value="document">文件</option>
+              </select>
               <span className="toolbar-spacer" />
               <select
                 className="compact-select"

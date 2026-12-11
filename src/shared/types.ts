@@ -80,7 +80,15 @@ export interface ScanErrorPayload {
 }
 
 export type ConflictPolicy = 'skip' | 'rename' | 'overwrite'
-export type OperationAction = 'create-folder' | 'move' | 'quarantine' | 'trash' | 'permanent-delete' | 'restore'
+export type OperationAction =
+  | 'create-folder'
+  | 'rename'
+  | 'copy'
+  | 'move'
+  | 'quarantine'
+  | 'trash'
+  | 'permanent-delete'
+  | 'restore'
 export type OperationStatus = 'success' | 'failed' | 'skipped' | 'requires-permanent'
 
 export interface OperationItemResult {
@@ -92,7 +100,7 @@ export interface OperationItemResult {
 
 export interface OperationBatchResult {
   batchId: string
-  action: 'create-folder' | 'move' | 'delete' | 'restore'
+  action: 'create-folder' | 'rename' | 'copy' | 'move' | 'delete' | 'restore'
   results: OperationItemResult[]
 }
 
@@ -130,6 +138,13 @@ export interface MoveRequest {
   conflict: ConflictPolicy
   overwriteConfirmed?: boolean
   guard?: OperationGuard
+}
+
+export interface CopyRequest {
+  sources: string[]
+  destination: string
+  conflict: ConflictPolicy
+  overwriteConfirmed?: boolean
 }
 
 export interface DeleteRequest {

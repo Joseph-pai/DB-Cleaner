@@ -36,7 +36,8 @@ const api = {
     homeDir: string
   }>,
   listDevices: () => ipcRenderer.invoke('devices:list') as Promise<DeviceInfo[]>,
-  readDir: (target: string) => ipcRenderer.invoke('fs:read-dir', target) as Promise<ReadDirResult>,
+  readDir: (target: string, includeHidden = true) =>
+    ipcRenderer.invoke('fs:read-dir', target, includeHidden) as Promise<ReadDirResult>,
   mediaSource: (request: MediaSourceRequest) => ipcRenderer.invoke('media:source', request) as Promise<MediaSource>,
   setMediaPlayback: (active: boolean) => ipcRenderer.invoke('media:playback', active) as Promise<void>,
   getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,

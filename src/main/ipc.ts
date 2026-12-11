@@ -35,9 +35,10 @@ import { cancelAllCompares, cancelCompare, startCompare } from './compare-manage
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { registerMediaIpc } from './media'
 
-async function readDirectory(target: string): Promise<ReadDirResult> {
+async function readDirectory(target: string, includeHidden = true): Promise<ReadDirResult> {
   const resolved = await ensureAuthorized(target)
-  const dirents = await readdir(resolved, { withFileTypes: true })
+  const allDirents = await readdir(resolved, { withFileTypes: true })
+  const dirents = includeHidden ? allDirents : allDirents.filter((dirent) => !dirent.name.startsWith('.'))
   const entries: FileEntry[] = []
   const skipped: SkippedItem[] = []
 
@@ -135,9 +136,9 @@ export function registerIpc(): void {
     setMediaPlayback(active === true)
   })
 
-  ipcMain.handle('fs:read-dir', (_event, target: unknown) => {
+  ipcMain.handle('fs:read-dir', (_event, target: unknown, includeHidden: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')
-    return readDirectory(target)
+    return readDirectory(target, includeHidden !== false)
   })
 
   ipcMain.handle('fs:check-access', async (_event, paths: unknown) => {
