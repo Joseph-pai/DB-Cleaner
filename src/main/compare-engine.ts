@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, relative } from 'node:path'
+import { basename, dirname, join, sep } from 'node:path'
 import type {
   CompareGroup,
   CompareItem,
@@ -16,6 +16,7 @@ import { DEFAULT_EXCLUSIONS, isExcluded } from '../shared/exclusions'
 import { normalizePath, removeNestedPaths } from './path-guard'
 
 const QUICK_BYTES = 64 * 1024
+const DEFAULT_CONCURRENCY = 4
 
 export class CompareCancelledError extends Error {
   constructor() {
@@ -32,6 +33,10 @@ interface Candidate {
   size: number
   mtime: number
   ino: number
+  /** 同一實體項目的重複出現（硬連結或多重來源） */
+  duplicate?: boolean
+  /** realPath 是否已解析 */
+  resolved?: boolean
 }
 
 interface FolderCandidate extends Candidate {
@@ -48,6 +53,8 @@ interface CacheEntry {
 
 export interface CompareOptions extends Partial<Omit<CompareRequest, 'sources'>> {
   cachePath?: string
+  /** 雜湊工作的併發上限，預設 4 */
+  concurrency?: number
   shouldCancel?: () => boolean
   onProgress?: (progress: {
     phase: ComparePhase
@@ -70,6 +77,34 @@ function classifyError(error: unknown): SkipReason {
 
 function physicalId(info: { dev: number; ino: number }, resolved: string): string {
   return info.ino ? `${info.dev}:${info.ino}` : `path:${resolved}`
+}
+
+/** 以有限併發執行工作，任一工作失敗時停止派發並抛出該錯誤 */
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  let failure: unknown = null
+  const run = async (): Promise<void> => {
+    while (failure === null) {
+      const index = cursor
+      cursor += 1
+      if (index >= items.length) return
+      try {
+        results[index] = await worker(items[index])
+      } catch (error) {
+        failure = error
+        return
+      }
+    }
+  }
+  const size = Math.max(1, Math.min(limit, items.length))
+  await Promise.all(Array.from({ length: size }, run))
+  if (failure !== null) throw failure
+  return results
 }
 
 async function loadCache(path?: string): Promise<Record<string, CacheEntry>> {
@@ -139,13 +174,14 @@ function addGroup(
   items: CompareItem[]
 ): void {
   if (items.length < 2) return
+  const sorted = [...items].sort((a, b) => a.path.localeCompare(b.path))
   groups.push({
     id: `${kind}:${hash}:${groups.length}`,
     kind,
     hash,
-    size: items[0].size,
-    nameDiffers: new Set(items.map((item) => item.name)).size > 1,
-    items
+    size: sorted[0].size,
+    nameDiffers: new Set(sorted.map((item) => item.name)).size > 1,
+    items: sorted
   })
 }
 
@@ -168,10 +204,14 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const strict = options.strict ?? false
   const sameFolderName = options.sameFolderName ?? true
   const exclusions = options.exclusions ?? DEFAULT_EXCLUSIONS
+  const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const cache = await loadCache(options.cachePath)
   const skipped: SkippedItem[] = []
   const files: Candidate[] = []
+  const folderPool: Candidate[] = []
+  const fileRoots: Candidate[] = []
   const folders: FolderCandidate[] = []
+  const dirtyDirs: string[] = []
   const seen = new Set<string>()
   let cacheHits = 0
   let lastReport = 0
@@ -194,19 +234,29 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const candidate = async (path: string, directory: boolean): Promise<Candidate | null> => {
     const info = await stat(path)
     if (directory ? !info.isDirectory() : !info.isFile() || info.size === 0) return null
-    const resolved = await realpath(path)
-    const id = physicalId(info, resolved)
-    if (seen.has(id)) return null
-    seen.add(id)
+    const id = physicalId(info, path)
+    const duplicate = seen.has(id)
+    if (!duplicate) seen.add(id)
     return {
       path,
-      realPath: resolved,
+      realPath: path,
       physicalId: id,
       name: basename(path),
       size: directory ? 0 : info.size,
       mtime: info.mtimeMs,
-      ino: info.ino
+      ino: info.ino,
+      duplicate
     }
+  }
+  // realpath 只在實際需要讀取內容時才解析，避免掃描時對每個檔案多做一次系統呼叫
+  const resolveReal = async (item: Candidate): Promise<void> => {
+    if (item.resolved) return
+    try {
+      item.realPath = await realpath(item.path)
+    } catch {
+      item.realPath = item.path
+    }
+    item.resolved = true
   }
 
   const cacheEntry = (item: Candidate): CacheEntry => {
@@ -221,6 +271,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     return created
   }
   const ensureQuick = async (item: Candidate): Promise<string> => {
+    await resolveReal(item)
     const entry = cacheEntry(item)
     if (entry.quick) {
       cacheHits += 1
@@ -230,6 +281,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     return entry.quick
   }
   const ensureFull = async (item: Candidate): Promise<string> => {
+    await resolveReal(item)
     const entry = cacheEntry(item)
     if (entry.full) {
       cacheHits += 1
@@ -246,28 +298,41 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       try {
         dirents = await readdir(directory, { withFileTypes: true })
       } catch (error) {
+        dirtyDirs.push(directory)
         skip(directory, error)
         return
       }
-      for (const dirent of dirents) {
+      const entries = await mapLimit(dirents, concurrency, async (dirent) => {
         checkCancel()
-        if (!includeHidden && dirent.name.startsWith('.')) continue
-        if (isExcluded(dirent.name, exclusions) || dirent.isSymbolicLink()) continue
+        if (!includeHidden && dirent.name.startsWith('.')) return null
+        if (isExcluded(dirent.name, exclusions) || dirent.isSymbolicLink()) return null
         const path = join(directory, dirent.name)
         try {
           if (dirent.isDirectory()) {
-            if (maxDepth !== null && depth >= maxDepth) continue
-            const item = await candidate(path, true)
-            if (item) folders.push({ ...item, isDirectory: true })
-            await walk(path, depth + 1)
-          } else if (dirent.isFile()) {
-            const item = await candidate(path, false)
-            if (item) files.push(item)
+            if (maxDepth !== null && depth >= maxDepth) return null
+            return { path, directory: true as const, item: await candidate(path, true) }
           }
+          if (!dirent.isFile()) return null
+          return { path, directory: false as const, item: await candidate(path, false) }
         } catch (error) {
+          dirtyDirs.push(directory)
           skip(path, error)
+          return null
         }
+      })
+      const subdirs: string[] = []
+      for (const entry of entries) {
+        if (!entry) continue
+        if (entry.directory) {
+          if (entry.item && !entry.item.duplicate) folders.push({ ...entry.item, isDirectory: true })
+          subdirs.push(entry.path)
+          continue
+        }
+        if (!entry.item) continue
+        if (!entry.item.duplicate) files.push(entry.item)
+        if (includeFolders) folderPool.push(entry.item)
       }
+      for (const path of subdirs) await walk(path, depth + 1)
       report(directory)
     }
 
@@ -277,11 +342,15 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         const info = await stat(root)
         if (info.isDirectory()) {
           const item = await candidate(root, true)
-          if (item) folders.push({ ...item, isDirectory: true })
+          if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
           await walk(root, 0)
         } else if (info.isFile()) {
           const item = await candidate(root, false)
-          if (item) files.push(item)
+          if (item) {
+            fileRoots.push(item)
+            if (!item.duplicate) files.push(item)
+            if (includeFolders) folderPool.push(item)
+          }
         }
       } catch (error) {
         skip(root, error)
@@ -291,8 +360,20 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
 
     const groups: CompareGroup[] = []
     if (includeFiles) {
+      // 快速階段：先用名稱與大小分組，不做任何檔案讀取；單一檔案作為來源時
+      // 只保留同檔名、同大小的目標檔案，避免對整個硬碟做指紋計算。
+      let pool = files
+      if (fileRoots.length === 1 && roots.length > 1) {
+        const reference = fileRoots[0]
+        const referenceName = reference.name.toLowerCase()
+        pool = files.filter(
+          (item) =>
+            item.physicalId === reference.physicalId ||
+            (item.size === reference.size && item.name.toLowerCase() === referenceName)
+        )
+      }
       const sizeGroups = new Map<string, Candidate[]>()
-      for (const item of files) {
+      for (const item of pool) {
         const key = strict ? `${item.name}\0${item.size}\0${item.mtime}` : String(item.size)
         const group = sizeGroups.get(key) ?? []
         group.push(item)
@@ -304,23 +385,21 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       total = candidates.reduce((sum, group) => sum + group.length, 0)
       report('', true)
       const quickGroups = new Map<string, Candidate[]>()
-      for (const group of candidates) {
-        for (const item of group) {
-          checkCancel()
-          try {
-            const quick = await ensureQuick(item)
-            const key = `${item.size}\0${quick}\0${strict ? `${item.name}\0${item.mtime}` : ''}`
-            const matches = quickGroups.get(key) ?? []
-            matches.push(item)
-            quickGroups.set(key, matches)
-          } catch (error) {
-            if (error instanceof CompareCancelledError) throw error
-            skip(item.path, error)
-          }
-          processed += 1
-          report(item.path)
+      await mapLimit(candidates.flat(), concurrency, async (item) => {
+        checkCancel()
+        try {
+          const quick = await ensureQuick(item)
+          const key = `${item.size}\0${quick}\0${strict ? `${item.name}\0${item.mtime}` : ''}`
+          const matches = quickGroups.get(key) ?? []
+          matches.push(item)
+          quickGroups.set(key, matches)
+        } catch (error) {
+          if (error instanceof CompareCancelledError) throw error
+          skip(item.path, error)
         }
-      }
+        processed += 1
+        report(item.path)
+      })
 
       const fullCandidates = [...quickGroups.values()].filter((group) => group.length > 1)
       phase = 'hash'
@@ -328,23 +407,21 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       total = fullCandidates.reduce((sum, group) => sum + group.length, 0)
       report('', true)
       const fullGroups = new Map<string, { item: Candidate; hash: string }[]>()
-      for (const group of fullCandidates) {
-        for (const item of group) {
-          checkCancel()
-          try {
-            const hash = await ensureFull(item)
-            const key = strict ? `${item.name}\0${item.mtime}\0${hash}` : hash
-            const matches = fullGroups.get(key) ?? []
-            matches.push({ item, hash })
-            fullGroups.set(key, matches)
-          } catch (error) {
-            if (error instanceof CompareCancelledError) throw error
-            skip(item.path, error)
-          }
-          processed += 1
-          report(item.path)
+      await mapLimit(fullCandidates.flat(), concurrency, async (item) => {
+        checkCancel()
+        try {
+          const hash = await ensureFull(item)
+          const key = strict ? `${item.name}\0${item.mtime}\0${hash}` : hash
+          const matches = fullGroups.get(key) ?? []
+          matches.push({ item, hash })
+          fullGroups.set(key, matches)
+        } catch (error) {
+          if (error instanceof CompareCancelledError) throw error
+          skip(item.path, error)
         }
-      }
+        processed += 1
+        report(item.path)
+      })
       for (const matches of fullGroups.values()) {
         addGroup(
           groups,
@@ -364,76 +441,80 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       processed = 0
       total = folders.length
       report('', true)
-      const folderGroups = new Map<string, { hash: string; items: CompareItem[] }>()
+      // 第一層：只用相對路徑與大小建立結構指紋，不讀取任何檔案內容
+      const pool = [...folderPool].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      const poolPaths = pool.map((item) => item.path)
+      const lowerBound = (target: string): number => {
+        let low = 0
+        let high = poolPaths.length
+        while (low < high) {
+          const mid = (low + high) >> 1
+          if (poolPaths[mid] < target) low = mid + 1
+          else high = mid
+        }
+        return low
+      }
+      const structural = new Map<string, { folder: FolderCandidate; members: Candidate[] }[]>()
       for (const folder of folders) {
         checkCancel()
-        const members: CompareMember[] = []
-        const folderSeen = new Set<string>()
-        let valid = true
-        const collect = async (directory: string): Promise<void> => {
-          let dirents
-          try {
-            dirents = await readdir(directory, { withFileTypes: true })
-          } catch (error) {
-            skip(directory, error)
-            valid = false
-            return
-          }
-          for (const dirent of dirents) {
-            checkCancel()
-            if (!includeHidden && dirent.name.startsWith('.')) continue
-            if (isExcluded(dirent.name, exclusions) || dirent.isSymbolicLink()) continue
-            const path = join(directory, dirent.name)
-            if (dirent.isDirectory()) {
-              await collect(path)
-              continue
-            }
-            if (!dirent.isFile()) continue
-            try {
-              const info = await stat(path)
-              if (info.size === 0) continue
-              const resolved = await realpath(path)
-              const id = physicalId(info, resolved)
-              if (folderSeen.has(id)) continue
-              folderSeen.add(id)
-              const item: Candidate = {
-                path,
-                realPath: resolved,
-                physicalId: id,
-                name: dirent.name,
-                size: info.size,
-                mtime: info.mtimeMs,
-                ino: info.ino
-              }
-              members.push({
-                relativePath: relative(folder.path, path),
-                size: item.size,
-                hash: await ensureFull(item),
-                physicalId: id
-              })
-            } catch (error) {
-              if (error instanceof CompareCancelledError) throw error
-              skip(path, error)
-              valid = false
-            }
-          }
+        // 子樹含有讀取失敗的資料夾時不納入比對，避免誤判為重複
+        if (dirtyDirs.some((dir) => dir === folder.path || dir.startsWith(folder.path + sep))) continue
+        const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
+        const members: Candidate[] = []
+        const memberIds = new Set<string>()
+        for (let index = lowerBound(prefix); index < pool.length; index += 1) {
+          const item = pool[index]
+          if (!item.path.startsWith(prefix)) break
+          if (memberIds.has(item.physicalId)) continue
+          memberIds.add(item.physicalId)
+          members.push(item)
         }
-        await collect(folder.path)
-        if (valid && members.length > 0) {
-          members.sort((a, b) => a.relativePath.localeCompare(b.relativePath))
-          const hash = createHash('sha256')
-          for (const member of members) {
-            hash.update(`${member.relativePath}\0${member.size}\0${member.hash}\n`)
-          }
-          const fingerprint = hash.digest('hex')
-          const key = `${sameFolderName ? folder.name : ''}\0${fingerprint}`
-          const size = members.reduce((sum, member) => sum + member.size, 0)
-          const matches = folderGroups.get(key) ?? { hash: fingerprint, items: [] }
-          matches.items.push({ ...folder, size, isDirectory: true, members })
-          folderGroups.set(key, matches)
-        }
+        if (members.length === 0) continue
+        const signature = createHash('sha256')
+        for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
+        const key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
+        const entries = structural.get(key) ?? []
+        entries.push({ folder, members })
+        structural.set(key, entries)
         processed += 1
         report(folder.path)
+      }
+
+      // 第二層：只對結構相同的資料夾群組計算完整內容雜湊
+      const candidates = [...structural.values()].filter((entries) => entries.length > 1)
+      processed = 0
+      total = candidates.reduce((sum, entries) => sum + entries.length, 0)
+      report('', true)
+      const folderGroups = new Map<string, { hash: string; items: CompareItem[] }>()
+      for (const entries of candidates) {
+        await mapLimit(entries, concurrency, async ({ folder, members }) => {
+          checkCancel()
+          try {
+            const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
+            const hashed: CompareMember[] = []
+            for (const member of members) {
+              hashed.push({
+                relativePath: member.path.slice(prefix.length),
+                size: member.size,
+                hash: await ensureFull(member),
+                physicalId: member.physicalId
+              })
+            }
+            const hash = createHash('sha256')
+            for (const member of hashed) hash.update(`${member.relativePath}\0${member.size}\0${member.hash}\n`)
+            const fingerprint = hash.digest('hex')
+            const key = `${sameFolderName ? folder.name : ''}\0${fingerprint}`
+            const size = hashed.reduce((sum, member) => sum + member.size, 0)
+            const matches = folderGroups.get(key) ?? { hash: fingerprint, items: [] }
+            matches.items.push({ ...folder, size, isDirectory: true, members: hashed })
+            folderGroups.set(key, matches)
+          } catch (error) {
+            if (error instanceof CompareCancelledError) throw error
+            skip(folder.path, error)
+          }
+          processed += 1
+          report(folder.path)
+        })
       }
       const measureIgnored = async (folderPath: string): Promise<{ files: number; bytes: number }> => {
         let files = 0

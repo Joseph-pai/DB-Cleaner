@@ -114,6 +114,32 @@ describe('compareRoots 檔案比對', () => {
     expect(cached.cacheHits).toBeGreaterThan(0)
     await expect(compareRoots([root], { shouldCancel: () => true })).rejects.toBeInstanceOf(CompareCancelledError)
   })
+
+  it('單一檔案作為來源時只比對同檔名、同大小的目標檔案', async () => {
+    const source = join(root, 'report.pdf')
+    const target = join(root, 'backup')
+    await mkdir(target)
+    await writeFile(source, 'same-content')
+    await writeFile(join(target, 'report.pdf'), 'same-content')
+    await writeFile(join(target, 'renamed.pdf'), 'same-content')
+
+    const result = await compareRoots([source, target], { includeFolders: false })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items.map((item) => item.path).sort()).toEqual(
+      [source, join(target, 'report.pdf')].sort()
+    )
+  })
+
+  it('指定併發上限仍產生相同結果', async () => {
+    await writeFile(join(root, 'a.txt'), 'same-content')
+    await writeFile(join(root, 'b.txt'), 'same-content')
+
+    const result = await compareRoots([root], { includeFolders: false, concurrency: 2 })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items).toHaveLength(2)
+  })
 })
 
 describe('compareRoots 資料夾比對', () => {
@@ -146,6 +172,19 @@ describe('compareRoots 資料夾比對', () => {
     await mkdir(join(root, 'empty-b'))
     await writeFile(join(first, 'nested', 'a.txt'), 'alpha')
     await writeFile(join(second, 'different', 'a.txt'), 'alpha')
+
+    const result = await compareRoots([root], { includeFiles: false })
+
+    expect(result.groups).toHaveLength(0)
+  })
+
+  it('結構相同但內容不同的資料夾不會誤判', async () => {
+    const first = join(root, 'one', 'photos')
+    const second = join(root, 'two', 'photos')
+    await mkdir(first, { recursive: true })
+    await mkdir(second, { recursive: true })
+    await writeFile(join(first, 'a.txt'), 'alpha')
+    await writeFile(join(second, 'a.txt'), 'bravo')
 
     const result = await compareRoots([root], { includeFiles: false })
 

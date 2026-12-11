@@ -294,7 +294,7 @@ const zhTW = {
   compareTargetPane: '目標區',
   compareReferenceBadge: '單檔參考模式',
   compareReferenceHint:
-    '以「{name}」為基準，在目標區搜尋內容完全相同的檔案；目標區留白時只會比對 App 內其他已勾選來源。',
+    '以「{name}」為基準，先在目標區找出檔名與大小相同的檔案，再深度確認內容是否完全相同；目標區留白時只會比對 App 內其他已勾選來源。',
   compareFiles: '重複檔案',
   compareFolders: '重複資料夾',
   compareSameName: '資料夾同名才比對',
@@ -640,7 +640,7 @@ const zhCN: Record<TranslationKey, string> = {
   compareTargetPane: '目标区',
   compareReferenceBadge: '单文件参考模式',
   compareReferenceHint:
-    '以「{name}」为基准，在目标区搜索内容完全相同的文件；目标区留空时只会比对 App 内其他已勾选来源。',
+    '以「{name}」为基准，先在目标区找出文件名与大小相同的文件，再深度确认内容是否完全相同；目标区留空时只会比对 App 内其他已勾选来源。',
   compareFiles: '重复文件',
   compareFolders: '重复文件夹',
   compareSameName: '文件夹同名才比对',
@@ -991,7 +991,7 @@ const en: Record<TranslationKey, string> = {
   compareTargetPane: 'Targets',
   compareReferenceBadge: 'Single-file reference',
   compareReferenceHint:
-    'Find files with identical content to "{name}" in the target side; when targets are empty only other selected sources inside the app are compared.',
+    'Use "{name}" as the reference, first find files with the same name and size in the target side, then confirm the content is identical; when targets are empty only other selected sources inside the app are compared.',
   compareFiles: 'Duplicate files',
   compareFolders: 'Duplicate folders',
   compareSameName: 'Only compare folders with the same name',
