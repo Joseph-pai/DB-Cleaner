@@ -891,11 +891,21 @@ export default function App(): ReactElement {
               <Icon name="panelRight" className="sm" />
             </button>
           </div>
-          <Inspector
-            onMove={(entry) => setOperation({ type: 'move', entries: [entry] })}
-            onDelete={(entry) => setOperation({ type: 'delete', entries: [entry] })}
-            onPlay={playAudio}
-          />
+          {mode === 'browse' ? (
+            <Inspector
+              onMove={(entry) => setOperation({ type: 'move', entries: [entry] })}
+              onDelete={(entry) => setOperation({ type: 'delete', entries: [entry] })}
+              onPlay={playAudio}
+            />
+          ) : (
+            <div style={{ padding: 16 }}>
+              <p className="empty-hint">
+                {mode === 'compare'
+                  ? '重複比對的保留與清理都在中央工作區操作。為避免誤刪，此面板不提供瀏覽項目的檔案操作。'
+                  : '本機刪除可從 App 隔離區還原；外接裝置請由系統垃圾桶手動還原；永久刪除無法復原。'}
+              </p>
+            </div>
+          )}
         </aside>
       </div>
 
