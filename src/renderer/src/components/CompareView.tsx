@@ -16,7 +16,13 @@ import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../
 import { isExternalPath } from '../../../shared/device-path'
 import { isSameOrWithin, validateCompareSelection } from '../../../shared/compare-selection'
 import { selectionPaths, toggleCompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
-import { matchesKind, type FileKind } from '../../../shared/file-kind'
+import {
+  MAX_CUSTOM_TYPES,
+  matchesExtension,
+  matchesKind,
+  normalizeExtension,
+  type FileKind
+} from '../../../shared/file-kind'
 import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { CompareTree } from './CompareTree'
@@ -205,6 +211,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const cwd = useAppStore((state) => state.cwd)
   const devices = useAppStore((state) => state.devices)
   const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
+  const customTypes = useAppStore((state) => state.settings.customFileTypes)
+  const saveSettings = useAppStore((state) => state.saveSettings)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
     cwd ? [{ path: cwd, isDirectory: true }] : []
@@ -226,7 +234,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [allExpanded, setAllExpanded] = useState(false)
   const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
-  const [typeFilter, setTypeFilter] = useState<FileKind | 'all'>('all')
+  const [typeFilter, setTypeFilter] = useState<string>('all')
+  const [addingType, setAddingType] = useState(false)
+  const [draftType, setDraftType] = useState('')
+  const [typeError, setTypeError] = useState('')
   const [scanSides, setScanSides] = useState<Sides>({ sources: [], targets: [] })
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
@@ -305,14 +316,53 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         .filter(({ group }) => {
           if (groupKind !== 'all' && group.kind !== groupKind) return false
           if (scanReference && !group.items.some((item) => item.path === scanReference)) return false
-          if (typeFilter !== 'all' && group.kind === 'file' && !matchesKind(group.items[0].name, false, typeFilter)) {
-            return false
+          if (typeFilter !== 'all' && group.kind === 'file') {
+            const name = group.items[0].name
+            const matched = typeFilter.startsWith('ext:')
+              ? matchesExtension(name, false, typeFilter.slice(4))
+              : matchesKind(name, false, typeFilter as FileKind)
+            if (!matched) return false
           }
           return true
         }),
     [groups, groupKind, typeFilter, scanReference]
   )
   const blockReason = selected.length === 0 ? t('compareBlockNoSelection') : validation.errors[0] ?? ''
+
+  const addCustomType = async () => {
+    const ext = normalizeExtension(draftType)
+    if (!ext) {
+      setAddingType(false)
+      setDraftType('')
+      return
+    }
+    if (!customTypes.includes(ext) && customTypes.length >= MAX_CUSTOM_TYPES) {
+      setTypeError(t('customTypeLimit'))
+      return
+    }
+    if (!customTypes.includes(ext)) {
+      try {
+        await saveSettings({ customFileTypes: [...customTypes, ext] })
+      } catch (cause) {
+        setTypeError((cause as Error).message)
+        return
+      }
+    }
+    setTypeFilter(`ext:${ext}`)
+    setAddingType(false)
+    setDraftType('')
+    setTypeError('')
+  }
+
+  const removeCustomType = async (ext: string) => {
+    try {
+      await saveSettings({ customFileTypes: customTypes.filter((item) => item !== ext) })
+      if (typeFilter === `ext:${ext}`) setTypeFilter('all')
+      setTypeError('')
+    } catch (cause) {
+      setTypeError((cause as Error).message)
+    }
+  }
 
   const start = async () => {
     if (scopePaths.length === 0) {
@@ -509,6 +559,53 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   {t(filter.labelKey)}
                 </button>
               ))}
+              {customTypes.map((ext) => (
+                <span key={ext} className={`type-chip custom${typeFilter === `ext:${ext}` ? ' active' : ''}`}>
+                  <button className="chip-label" onClick={() => setTypeFilter(`ext:${ext}`)}>
+                    .{ext}
+                  </button>
+                  <button
+                    className="chip-remove"
+                    aria-label={t('removeCustomType', { ext })}
+                    onClick={() => void removeCustomType(ext)}
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {addingType ? (
+                <input
+                  className="chip-input"
+                  autoFocus
+                  value={draftType}
+                  placeholder={t('customTypePlaceholder')}
+                  aria-label={t('addCustomType')}
+                  onChange={(event) => setDraftType(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      void addCustomType()
+                    }
+                    if (event.key === 'Escape') {
+                      setAddingType(false)
+                      setDraftType('')
+                      setTypeError('')
+                    }
+                  }}
+                  onBlur={() => void addCustomType()}
+                />
+              ) : (
+                <button
+                  className="type-chip add"
+                  onClick={() => {
+                    setAddingType(true)
+                    setTypeError('')
+                  }}
+                >
+                  {t('addCustomType')}
+                </button>
+              )}
+              {typeError ? <span className="type-error">{typeError}</span> : null}
             </div>
             {scanReference ? (
               <span className="badge blue" title={scanReference}>

@@ -324,9 +324,16 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .reference-hint { display: flex; align-items: center; gap: 8px; margin: 0 9px 8px; padding: 8px 10px; border-radius: 7px; background: var(--blue-soft); color: #526076; font-size: 12px; line-height: 1.5; }
 .filter-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 0 24px 10px; }
 .type-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.type-chip { height: 27px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #59667a; font-size: 12px; cursor: pointer; }
+.type-chip { display: inline-flex; align-items: center; gap: 5px; height: 27px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #59667a; font-size: 12px; cursor: pointer; }
 .type-chip:hover { border-color: #ccd3df; }
 .type-chip.active { background: var(--blue-soft); border-color: #b9ccfb; color: var(--blue); font-weight: 650; }
+.type-chip.custom { padding: 0 7px 0 10px; }
+.type-chip.add { border-style: dashed; color: var(--muted); }
+.chip-label { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: inherit; cursor: pointer; }
+.chip-remove { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: rgba(15, 23, 42, 0.06); color: #7b8596; font-size: 11px; line-height: 1; cursor: pointer; }
+.chip-remove:hover { background: #e5e9f2; color: var(--red); }
+.chip-input { width: 136px; height: 27px; padding: 0 10px; border: 1px solid #b9ccfb; border-radius: 999px; background: #fff; color: var(--ink); font-size: 12px; outline: none; }
+.type-error { color: var(--red); font-size: 11px; }
 .source-list { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 9px; }
 .source-chip { max-width: 330px; height: 30px; display: inline-flex; align-items: center; gap: 5px; padding-left: 8px; border: 1px solid #dbe2ee; border-radius: 6px; background: #fff; color: #526076; font-size: 12px; }
 .source-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }

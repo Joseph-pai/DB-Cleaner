@@ -24,4 +24,17 @@ describe('sanitizeSettings', () => {
     const settings = sanitizeSettings({ language: 'en', useDefaultExclusions: false, autoplayAudio: false })
     expect(settings).toMatchObject({ language: 'en', useDefaultExclusions: false, autoplayAudio: false })
   })
+
+  it('自訂副檔名會去點、轉小寫、去重並排除無效值', () => {
+    const settings = sanitizeSettings({
+      customFileTypes: ['.PSD', 'psd', '  .Rar ', 'bad ext!', 'a'.repeat(20), 123 as never]
+    })
+    expect(settings.customFileTypes).toEqual(['psd', 'rar'])
+  })
+
+  it('未提供自訂類型時為空陣列，最多保留 12 個', () => {
+    expect(sanitizeSettings(null).customFileTypes).toEqual([])
+    const many = Array.from({ length: 20 }, (_, index) => `t${index}`)
+    expect(sanitizeSettings({ customFileTypes: many }).customFileTypes).toHaveLength(12)
+  })
 })
