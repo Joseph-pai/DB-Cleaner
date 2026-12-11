@@ -11,12 +11,14 @@ function readableError(error: unknown): string {
 export function VideoPreview({ entry }: { entry: FileEntry }): ReactElement {
   const [source, setSource] = useState('')
   const [error, setError] = useState('')
+  const [audioOnly, setAudioOnly] = useState(false)
   const { t } = useI18n()
 
   useEffect(() => {
     let cancelled = false
     setSource('')
     setError('')
+    setAudioOnly(false)
 
     if (!isSupportedVideo(entry.ext)) {
       const unsupported = unsupportedVideoMessage(entry.ext)
@@ -51,19 +53,27 @@ export function VideoPreview({ entry }: { entry: FileEntry }): ReactElement {
   }
 
   return (
-    <video
-      className="inspect-video"
-      src={source || undefined}
-      controls
-      preload="metadata"
-      onPlay={() => void window.api.setMediaPlayback(true)}
-      onPause={() => void window.api.setMediaPlayback(false)}
-      onEnded={() => void window.api.setMediaPlayback(false)}
-      onError={() => {
-        if (!source) return
-        setError(t('videoLoadFailed'))
-        void window.api.setMediaPlayback(false)
-      }}
-    />
+    <>
+      {audioOnly ? <div className="video-audio-only">{t('videoAudioOnly')}</div> : null}
+      <video
+        className="inspect-video"
+        src={source || undefined}
+        controls
+        preload="metadata"
+        onLoadedMetadata={(event) => {
+          const element = event.currentTarget
+          // 沒有影像軌的 MP4（例如只有 AAC 音訊）不會有畫面尺寸，播放時必然黑屏
+          setAudioOnly(element.videoWidth === 0 && element.videoHeight === 0)
+        }}
+        onPlay={() => void window.api.setMediaPlayback(true)}
+        onPause={() => void window.api.setMediaPlayback(false)}
+        onEnded={() => void window.api.setMediaPlayback(false)}
+        onError={() => {
+          if (!source) return
+          setError(t('videoLoadFailed'))
+          void window.api.setMediaPlayback(false)
+        }}
+      />
+    </>
   )
 }

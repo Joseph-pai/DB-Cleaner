@@ -188,6 +188,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .thumbnail-error { color: #9a5e5e; line-height: 1.45; overflow-wrap: anywhere; }
 .inspect-thumbnail { height: 220px; border: 1px solid var(--line); border-radius: 10px; }
 .inspect-video { width: 100%; max-height: 260px; border: 1px solid var(--line); border-radius: 10px; background: #000; }
+.video-audio-only { margin: 0 0 8px; padding: 9px 12px; border-radius: 8px; background: var(--amber-soft); border: 1px solid #f0dfb9; color: #815a18; font-size: 12px; }
 
 /* Inspector */
 .inspect-section { padding: 16px 16px 18px; border-bottom: 1px solid var(--line); }
