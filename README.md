@@ -175,7 +175,7 @@ xattr -dr com.apple.quarantine /Applications/DB-Cleaner.app
 
 - 推送 `main`、建立 Pull Request 或手動執行 workflow 時，`quality` job 會執行 lint、typecheck、測試與建置。
 - 推送 `v*` 標籤後，macOS 與 Windows runner 會分別建置安裝包，上傳至該標籤的 GitHub Release，同時上傳為該次 workflow 的 Artifacts。
-- 發佈範例：`git tag v0.1.0 && git push origin v0.1.0`。
+- 發佈範例：`git tag v2.0.0 && git push origin v2.0.0`。
 
 ### 下載 Actions 產出的安裝檔
 
