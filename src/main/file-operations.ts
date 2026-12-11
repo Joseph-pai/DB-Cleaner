@@ -94,10 +94,16 @@ export async function transferItem(source: string, destination: string): Promise
   }
 }
 
+export interface MoveOptions {
+  /** 覆蓋同名項目時先備份目的地（隔離區或系統垃圾桶），回傳備份位置；未提供則禁止覆蓋 */
+  backupOverwrite?: (target: string) => Promise<string | null>
+}
+
 export async function moveItems(
   sources: string[],
   destination: string,
-  conflict: ConflictPolicy
+  conflict: ConflictPolicy,
+  options: MoveOptions = {}
 ): Promise<OperationItemResult[]> {
   const results: OperationItemResult[] = []
   const destinationInfo = await lstat(destination)
@@ -121,7 +127,9 @@ export async function moveItems(
         if (conflict === 'rename') {
           target = await uniqueDestination(target, sourceInfo.isDirectory())
         } else {
-          await rm(target, { recursive: true, force: false })
+          if (!options.backupOverwrite) throw new Error('覆蓋同名項目需要備份機制')
+          const backupPath = await options.backupOverwrite(target)
+          if (!backupPath) throw new Error('無法備份目的地項目，已取消覆蓋')
         }
       }
 

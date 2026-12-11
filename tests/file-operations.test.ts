@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -62,13 +62,36 @@ describe('moveItems', () => {
     await expect(readFile(join(destination, 'a (1).txt'), 'utf8')).resolves.toBe('new')
   })
 
-  it('覆蓋只在明確指定時執行', async () => {
+  it('覆蓋會先備份目的地，成功後才替換', async () => {
     const file = join(source, 'a.txt')
     await writeFile(file, 'new')
     await writeFile(join(destination, 'a.txt'), 'old')
-    const results = await moveItems([file], destination, 'overwrite')
+    const backupDir = join(root, 'backup')
+    await mkdir(backupDir)
+
+    const results = await moveItems([file], destination, 'overwrite', {
+      backupOverwrite: async (target) => {
+        const backup = join(backupDir, 'a.txt')
+        await rename(target, backup)
+        return backup
+      }
+    })
+
     expect(results[0].status).toBe('success')
     await expect(readFile(join(destination, 'a.txt'), 'utf8')).resolves.toBe('new')
+    await expect(readFile(join(backupDir, 'a.txt'), 'utf8')).resolves.toBe('old')
+  })
+
+  it('沒有備份機制時拒絕覆蓋並保留目的地原檔', async () => {
+    const file = join(source, 'a.txt')
+    await writeFile(file, 'new')
+    await writeFile(join(destination, 'a.txt'), 'old')
+
+    const results = await moveItems([file], destination, 'overwrite')
+
+    expect(results[0].status).toBe('failed')
+    await expect(readFile(join(destination, 'a.txt'), 'utf8')).resolves.toBe('old')
+    await expect(readFile(file, 'utf8')).resolves.toBe('new')
   })
 
   it('阻擋移動到自己的子目錄並回報失敗', async () => {

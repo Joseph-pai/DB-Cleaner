@@ -176,7 +176,40 @@ export function registerIpc(): void {
     for (const source of sources) await ensureMutable(source)
 
     const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
-    const results = await moveItems(sources, destination, request.conflict)
+    const backupLogs: OperationLogEntry[] = []
+    let backupIndex = 0
+    const results = await moveItems(sources, destination, request.conflict, {
+      backupOverwrite: async (target) => {
+        const size = await itemSize(target)
+        const device = await deviceForPath(target)
+        const isExternal = Boolean(device && (device.removable || device.kind !== 'local'))
+        if (isExternal) {
+          await shell.trashItem(target)
+          backupLogs.push(
+            makeLog(
+              batchId,
+              'trash',
+              target,
+              { source: target, status: 'success', message: '覆蓋前備份至系統垃圾桶' },
+              { size, devicePath: device?.path }
+            )
+          )
+          return '系統垃圾桶'
+        }
+        const backupPath = await quarantineItem(target, quarantineRoot(), batchId, backupIndex)
+        backupIndex += 1
+        backupLogs.push(
+          makeLog(
+            batchId,
+            'quarantine',
+            target,
+            { source: target, destination: backupPath, status: 'success', message: '覆蓋前備份，可還原' },
+            { quarantinePath: backupPath, size, devicePath: device?.path }
+          )
+        )
+        return backupPath
+      }
+    })
     const logs = await Promise.all(
       results.map(async (result) =>
         makeLog(batchId, 'move', result.source, result, {
@@ -185,7 +218,7 @@ export function registerIpc(): void {
         })
       )
     )
-    await appendOperationLogs(logs).catch(() => undefined)
+    await appendOperationLogs([...backupLogs, ...logs]).catch(() => undefined)
     return { batchId, action: 'move' as const, results }
   })
 
