@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { lstat, readdir, stat } from 'node:fs/promises'
+import { lstat, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
   CompareRequest,
@@ -9,6 +9,7 @@ import type {
   DeleteRequest,
   FileEntry,
   MoveRequest,
+  OperationBatchResult,
   OperationItemResult,
   OperationLogEntry,
   ReadDirResult,
@@ -24,14 +25,19 @@ import {
   deletePermanently,
   measureTree,
   moveItems,
+  pathExists,
   quarantineItem,
   renameItem,
-  restoreQuarantined
+  restoreQuarantined,
+  transferItem,
+  uniqueDestination
 } from './file-operations'
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
 import { purgeExpiredQuarantine } from './quarantine'
 import { loadSettings, updateSettings } from './settings'
 import type { AppSettings } from '../shared/settings'
+import { buildRestoreCandidates } from './restore-center'
+import { buildHistoryCsv, restorableEntry } from '../shared/history'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
@@ -160,6 +166,49 @@ async function backupDestination(
     )
   )
   return backupPath
+}
+
+/** 還原一筆紀錄：隔離項目回原位置、移動項目反向移回，也可指定還原到新資料夾 */
+async function restoreLogEntry(entry: OperationLogEntry, targetDirectory?: string): Promise<OperationBatchResult> {
+  const target = restorableEntry(entry)
+  if (!target) throw new Error('此項目不可還原或已還原')
+  const desired = targetDirectory ? join(targetDirectory, basename(entry.source)) : entry.source
+  if (targetDirectory) await ensureMutable(targetDirectory)
+  await ensureMutable(desired)
+
+  let destination: string
+  if (target.action === 'quarantine') {
+    if (!isPathWithin(quarantineRoot(), target.currentPath)) throw new Error('隔離區路徑無效')
+    if (!(await pathExists(target.currentPath))) throw new Error('隔離區項目已不存在')
+    destination = await restoreQuarantined(target.currentPath, desired)
+  } else {
+    if (!(await pathExists(target.currentPath))) throw new Error('移動後的項目已不存在')
+    await ensureAuthorized(target.currentPath)
+    const info = await lstat(target.currentPath)
+    destination = (await pathExists(desired))
+      ? await uniqueDestination(desired, info.isDirectory())
+      : desired
+    await transferItem(target.currentPath, destination)
+  }
+
+  await updateOperationLog(entry.id, { status: 'restored', restoredTo: destination })
+  const batchId = randomUUID()
+  const result: OperationItemResult = { source: entry.source, destination, status: 'success' }
+  await appendOperationLogs([
+    makeLog(batchId, 'restore', entry.source, result, {
+      quarantinePath: target.action === 'quarantine' ? target.currentPath : entry.quarantinePath,
+      size: entry.size,
+      devicePath: entry.devicePath
+    })
+  ]).catch(() => undefined)
+  return { batchId, action: 'restore' as const, results: [result] }
+}
+
+async function findLogEntry(id: unknown): Promise<OperationLogEntry> {
+  if (typeof id !== 'string') throw new Error('無效的紀錄編號')
+  const entry = (await listOperationLogs()).find((item) => item.id === id)
+  if (!entry) throw new Error('找不到這筆紀錄')
+  return entry
 }
 
 export function registerIpc(): void {
@@ -411,27 +460,37 @@ export function registerIpc(): void {
 
   ipcMain.handle('history:list', () => listOperationLogs())
 
-  ipcMain.handle('history:restore', async (_event, id: unknown) => {
-    if (typeof id !== 'string') throw new Error('無效的紀錄編號')
-    const entry = (await listOperationLogs()).find((item) => item.id === id)
-    if (!entry || entry.action !== 'quarantine' || entry.status !== 'success' || !entry.quarantinePath) {
-      throw new Error('此項目不可還原或已還原')
-    }
-    if (!isPathWithin(quarantineRoot(), entry.quarantinePath)) throw new Error('隔離區路徑無效')
-    await ensureMutable(entry.source)
+  ipcMain.handle('history:availability', async () => {
+    const [entries, settings] = await Promise.all([listOperationLogs(), loadSettings()])
+    return buildRestoreCandidates(entries, {
+      quarantineRoot: quarantineRoot(),
+      retentionDays: settings.quarantineRetentionDays
+    })
+  })
 
-    const batchId = randomUUID()
-    const destination = await restoreQuarantined(entry.quarantinePath, entry.source)
-    await updateOperationLog(entry.id, { status: 'restored', destination })
-    const result: OperationItemResult = { source: entry.source, destination, status: 'success' }
-    await appendOperationLogs([
-      makeLog(batchId, 'restore', entry.source, result, {
-        quarantinePath: entry.quarantinePath,
-        size: entry.size,
-        devicePath: entry.devicePath
-      })
-    ]).catch(() => undefined)
-    return { batchId, action: 'restore' as const, results: [result] }
+  ipcMain.handle('history:restore', async (_event, id: unknown) => restoreLogEntry(await findLogEntry(id)))
+
+  ipcMain.handle('history:restore-to', async (_event, id: unknown, directory: unknown) => {
+    if (typeof directory !== 'string' || directory.length === 0) throw new Error('請選擇還原的目的地資料夾')
+    return restoreLogEntry(await findLogEntry(id), await ensureMutable(directory))
+  })
+
+  ipcMain.handle('history:export', async (event) => {
+    const entries = await listOperationLogs()
+    if (entries.length === 0) return null
+    const now = new Date()
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+    const options = {
+      title: '匯出清理紀錄',
+      defaultPath: join(app.getPath('downloads'), `DB-Cleaner-清理紀錄-${stamp}.csv`),
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    }
+    const window = BrowserWindow.fromWebContents(event.sender)
+    const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return null
+    await writeFile(result.filePath, `\uFEFF${buildHistoryCsv(entries)}`, 'utf8')
+    return result.filePath
   })
 
   ipcMain.handle('history:open-trash', async (_event, devicePath: unknown) => {

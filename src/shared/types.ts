@@ -116,6 +116,23 @@ export interface OperationLogEntry {
   size: number | null
   status: 'success' | 'failed' | 'skipped' | 'restored'
   message?: string
+  /** 還原後的實際位置（保留原始 destination 以免遺失紀錄） */
+  restoredTo?: string
+}
+
+export type RestoreAction = 'quarantine' | 'move'
+
+export interface RestoreCandidate {
+  id: string
+  action: RestoreAction
+  source: string
+  currentPath: string
+  timestamp: number
+  size: number | null
+  devicePath?: string
+  /** 是否可還原到原位置 */
+  available: boolean
+  reasons: string[]
 }
 
 export interface OperationGuardItem {

@@ -3,7 +3,7 @@ import { basename, dirname, extname, join } from 'node:path'
 import type { ConflictPolicy, OperationItemResult } from '../shared/types'
 import { isPathWithin, normalizePath, removeNestedPaths } from './path-guard'
 
-async function pathExists(target: string): Promise<boolean> {
+export async function pathExists(target: string): Promise<boolean> {
   try {
     await lstat(target)
     return true

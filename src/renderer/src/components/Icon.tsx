@@ -19,6 +19,13 @@ const paths: Record<string, ReactNode> = {
   ),
   plus: <path d="M12 5v14M5 12h14" />,
   trash: <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v5M14 11v5" />,
+  download: (
+    <>
+      <path d="M12 4v11" />
+      <path d="M8 11l4 4 4-4" />
+      <path d="M5 20h14" />
+    </>
+  ),
   move: <path d="M4 12h13M13 8l4 4-4 4M20 5v14" />,
   scan: (
     <>

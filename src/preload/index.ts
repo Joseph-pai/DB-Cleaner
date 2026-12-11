@@ -14,6 +14,7 @@ import type {
   OperationBatchResult,
   OperationLogEntry,
   ReadDirResult,
+  RestoreCandidate,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -58,7 +59,11 @@ const api = {
   deleteItems: (request: DeleteRequest) =>
     ipcRenderer.invoke('fs:delete', request) as Promise<OperationBatchResult>,
   listOperationLogs: () => ipcRenderer.invoke('history:list') as Promise<OperationLogEntry[]>,
+  listRestorable: () => ipcRenderer.invoke('history:availability') as Promise<RestoreCandidate[]>,
   restoreOperation: (id: string) => ipcRenderer.invoke('history:restore', id) as Promise<OperationBatchResult>,
+  restoreOperationTo: (id: string, directory: string) =>
+    ipcRenderer.invoke('history:restore-to', id, directory) as Promise<OperationBatchResult>,
+  exportHistory: () => ipcRenderer.invoke('history:export') as Promise<string | null>,
   openSystemTrash: (devicePath?: string) => ipcRenderer.invoke('history:open-trash', devicePath) as Promise<string>,
   startScan: (request: ScanRequest) => ipcRenderer.invoke('scan:start', request) as Promise<string>,
   cancelScan: (jobId: string) => ipcRenderer.invoke('scan:cancel', jobId) as Promise<boolean>,

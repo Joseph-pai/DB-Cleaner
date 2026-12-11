@@ -13,6 +13,7 @@ import type {
   OperationBatchResult,
   OperationLogEntry,
   ReadDirResult,
+  RestoreCandidate,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -36,7 +37,10 @@ export interface DbCleanerApi {
   renameItem: (source: string, newName: string) => Promise<OperationBatchResult>
   deleteItems: (request: DeleteRequest) => Promise<OperationBatchResult>
   listOperationLogs: () => Promise<OperationLogEntry[]>
+  listRestorable: () => Promise<RestoreCandidate[]>
   restoreOperation: (id: string) => Promise<OperationBatchResult>
+  restoreOperationTo: (id: string, directory: string) => Promise<OperationBatchResult>
+  exportHistory: () => Promise<string | null>
   openSystemTrash: (devicePath?: string) => Promise<string>
   startScan: (request: ScanRequest) => Promise<string>
   cancelScan: (jobId: string) => Promise<boolean>
