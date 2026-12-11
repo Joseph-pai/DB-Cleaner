@@ -160,6 +160,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().scan.status === 'running') return
     set({ scan: { status: 'running', jobId: null, progress: null, result: null, error: null } })
     try {
+      const [check] = await window.api.checkAccess([root])
+      if (check && !check.ok) {
+        const message =
+          check.reason === 'permission'
+            ? '無法讀取來源（權限不足）。請在系統設定開啟「完整磁碟存取權限」後重新啟動 App。'
+            : check.reason === 'missing'
+              ? '來源資料夾不存在或裝置已離線，已停止掃描。'
+              : `無法讀取來源：${check.message ?? '未知錯誤'}`
+        set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: message } })
+        return
+      }
       const jobId = await window.api.startScan({
         roots: [root],
         exclusions: DEFAULT_EXCLUSIONS,

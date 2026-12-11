@@ -36,6 +36,13 @@ export interface ReadDirResult {
   skipped: SkippedItem[]
 }
 
+export interface CheckAccessResult {
+  path: string
+  ok: boolean
+  reason?: SkipReason
+  message?: string
+}
+
 export interface SortSpec {
   key: SortKey
   order: SortOrder

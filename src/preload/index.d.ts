@@ -1,6 +1,7 @@
 import type { MediaSource, MediaSourceRequest } from '../shared/media'
 import type { AppSettings } from '../shared/settings'
 import type {
+  CheckAccessResult,
   CompareErrorPayload,
   CompareProgress,
   CompareRequest,
@@ -27,6 +28,7 @@ export interface DbCleanerApi {
   updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   chooseDirectory: () => Promise<string | null>
   measurePaths: (paths: string[]) => Promise<Record<string, { files: number; bytes: number }>>
+  checkAccess: (paths: string[]) => Promise<CheckAccessResult[]>
   createFolder: (parent: string, name: string) => Promise<OperationBatchResult>
   moveItems: (request: MoveRequest) => Promise<OperationBatchResult>
   deleteItems: (request: DeleteRequest) => Promise<OperationBatchResult>

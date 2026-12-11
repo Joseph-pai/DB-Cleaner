@@ -323,3 +323,5 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .compare-actionbar { position: absolute; z-index: 3; left: 0; right: 0; bottom: 0; min-height: 62px; display: flex; align-items: center; gap: 14px; padding: 10px 22px; border-top: 1px solid var(--line); background: #ffffffed; box-shadow: 0 -5px 16px #1720330a; backdrop-filter: blur(8px); color: #59667a; font-size: 12px; }
 .selection-warning { max-width: 350px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--red); }
 .selection-valid { color: var(--green); }
+.status-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; }
+.danger-text { color: var(--red); }

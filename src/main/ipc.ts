@@ -140,6 +140,29 @@ export function registerIpc(): void {
     return readDirectory(target)
   })
 
+  ipcMain.handle('fs:check-access', async (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) {
+      throw new Error('無效的權限檢查參數')
+    }
+    const results = []
+    for (const path of paths as string[]) {
+      try {
+        const resolved = await ensureAuthorized(path)
+        await readdir(resolved)
+        results.push({ path, ok: true })
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        results.push({
+          path,
+          ok: false,
+          reason: code === 'EACCES' || code === 'EPERM' ? 'permission' : code === 'ENOENT' ? 'missing' : 'error',
+          message: (error as Error).message
+        })
+      }
+    }
+    return results
+  })
+
   ipcMain.handle('fs:measure', async (_event, paths: unknown) => {
     if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) {
       throw new Error('無效的容量計算參數')

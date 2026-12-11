@@ -456,7 +456,7 @@ function Inspector({
   )
 }
 
-function StatusBar(): ReactElement {
+function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactElement {
   const scan = useAppStore((state) => state.scan)
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
@@ -496,15 +496,18 @@ function StatusBar(): ReactElement {
             {formatBytes(scan.result.bytes)} · {Math.round(scan.result.durationMs)} ms
           </span>
           {scan.result.skipped.length > 0 ? (
-            <span
+            <button
+              type="button"
               className="badge amber"
-              title={scan.result.skipped
-                .slice(0, 8)
-                .map((item) => `${item.path}（${item.reason}）`)
-                .join('\n')}
+              style={{ border: 0, cursor: 'pointer' }}
+              title="查看略過項目與原因"
+              onClick={onShowSkipped}
             >
               略過 {scan.result.skipped.length} 項
-            </span>
+            </button>
+          ) : null}
+          {scan.result.skipped.some((item) => item.reason === 'offline') ? (
+            <span className="danger-text">裝置離線，該來源已中止</span>
           ) : null}
         </>
       ) : scan.status === 'error' ? (
@@ -520,9 +523,70 @@ function StatusBar(): ReactElement {
       )}
 
       <span className="spacer" />
-      {skippedCount > 0 ? <span>此目錄有 {skippedCount} 項無法讀取</span> : null}
+      {skippedCount > 0 ? (
+        <button type="button" className="status-link" onClick={onShowSkipped}>
+          此目錄有 {skippedCount} 項無法讀取
+        </button>
+      ) : null}
       <span>已選 {selection.length} 項</span>
       <span>選取容量 {selection.length > 0 ? formatBytes(selectedBytes) : '—'}</span>
+    </div>
+  )
+}
+
+const skipReasonLabels: Record<string, string> = {
+  permission: '權限不足',
+  missing: '已不存在',
+  offline: '裝置離線',
+  excluded: '排除清單',
+  error: '讀取錯誤'
+}
+
+function SkippedDialog({ onClose }: { onClose: () => void }): ReactElement {
+  const scan = useAppStore((state) => state.scan)
+  const skippedCount = useAppStore((state) => state.skippedCount)
+  const skipped = scan.result?.skipped ?? []
+  const offline = skipped.filter((item) => item.reason === 'offline').length
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+        <div className="modal-heading">
+          <strong>略過項目</strong>
+          <button className="icon-btn" onClick={onClose} aria-label="關閉">
+            <Icon name="x" className="sm" />
+          </button>
+        </div>
+        <p className="empty-hint">
+          權限不足、裝置離線與排除清單中的項目不會被掃描，也不會被修改。系統關鍵目錄（如 /System、C:\Windows）一律禁止刪除或移動。
+        </p>
+        {offline > 0 ? (
+          <div className="notice error">
+            {offline} 項因裝置離線而中止；請重新連接裝置後再掃描。
+          </div>
+        ) : null}
+        {skipped.length > 0 ? (
+          <div className="operation-results">
+            {skipped.slice(0, 200).map((item) => (
+              <div key={`${item.path}-${item.reason}`}>
+                <span className="badge amber">{skipReasonLabels[item.reason] ?? item.reason}</span>
+                <span title={item.path}>{item.path}</span>
+                {item.message ? <small>{item.message}</small> : null}
+              </div>
+            ))}
+            {skipped.length > 200 ? <small>僅顯示前 200 項</small> : null}
+          </div>
+        ) : (
+          <p className="empty-hint">
+            {skippedCount > 0 ? `此目錄有 ${skippedCount} 項無法讀取` : '目前沒有略過項目'}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button className="btn" onClick={onClose}>
+            關閉
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
@@ -532,6 +596,7 @@ export default function App(): ReactElement {
   const [dragging, setDragging] = useState<'left' | 'right' | null>(null)
   const dragRef = useRef<{ side: 'left' | 'right'; startX: number; startWidth: number } | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
+  const [skippedOpen, setSkippedOpen] = useState(false)
   const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [operationMessage, setOperationMessage] = useState('')
@@ -909,7 +974,7 @@ export default function App(): ReactElement {
         </aside>
       </div>
 
-      <StatusBar />
+      <StatusBar onShowSkipped={() => setSkippedOpen(true)} />
       {playerTrack ? (
         <AudioPlayer
           track={playerTrack}
@@ -936,6 +1001,8 @@ export default function App(): ReactElement {
           }}
         />
       ) : null}
+
+      {skippedOpen ? <SkippedDialog onClose={() => setSkippedOpen(false)} /> : null}
 
       {infoOpen ? (
         <div

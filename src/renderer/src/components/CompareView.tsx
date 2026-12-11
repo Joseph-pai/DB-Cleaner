@@ -205,6 +205,10 @@ export function CompareView(): ReactElement {
       setKeeps({})
       setExpanded({})
       setAllExpanded(false)
+      const offline = payload.skipped.filter((item) => item.reason === 'offline').length
+      if (offline > 0) {
+        setNotice(`有 ${offline} 項因裝置離線而中止，請重新連接後再比對`)
+      }
     })
     const offError = window.api.onCompareError((payload) => {
       if (jobRef.current && payload.jobId !== jobRef.current) return

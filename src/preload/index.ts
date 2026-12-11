@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { MediaSource, MediaSourceRequest } from '../shared/media'
 import type { AppSettings } from '../shared/settings'
 import type {
+  CheckAccessResult,
   CompareErrorPayload,
   CompareProgress,
   CompareRequest,
@@ -44,6 +45,8 @@ const api = {
   chooseDirectory: () => ipcRenderer.invoke('dialog:choose-directory') as Promise<string | null>,
   measurePaths: (paths: string[]) =>
     ipcRenderer.invoke('fs:measure', paths) as Promise<Record<string, { files: number; bytes: number }>>,
+  checkAccess: (paths: string[]) =>
+    ipcRenderer.invoke('fs:check-access', paths) as Promise<CheckAccessResult[]>,
   createFolder: (parent: string, name: string) =>
     ipcRenderer.invoke('fs:create-folder', parent, name) as Promise<OperationBatchResult>,
   moveItems: (request: MoveRequest) => ipcRenderer.invoke('fs:move', request) as Promise<OperationBatchResult>,
