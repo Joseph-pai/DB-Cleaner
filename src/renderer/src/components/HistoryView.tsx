@@ -25,12 +25,18 @@ export function HistoryView(): ReactElement {
   const [busyId, setBusyId] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [retentionDays, setRetentionDays] = useState(30)
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      setLogs(await window.api.listOperationLogs())
+      const [entries, settings] = await Promise.all([
+        window.api.listOperationLogs(),
+        window.api.getSettings()
+      ])
+      setLogs(entries)
+      setRetentionDays(settings.quarantineRetentionDays)
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
@@ -73,7 +79,10 @@ export function HistoryView(): ReactElement {
         <div>
           <div className="eyebrow">安全紀錄</div>
           <h1 className="view-title">清理紀錄與還原</h1>
-          <div className="breadcrumb">本機刪除項目可從 App 隔離區完整還原；外接項目請由系統垃圾桶手動還原。</div>
+          <div className="breadcrumb">
+            本機刪除項目可從 App 隔離區完整還原；外接項目請由系統垃圾桶手動還原。
+            隔離區保留 {retentionDays} 天，到期自動清除。
+          </div>
         </div>
         <div className="head-actions">
           <button className="btn" onClick={() => void openTrash()}>
@@ -135,9 +144,13 @@ export function HistoryView(): ReactElement {
                   </td>
                   <td>
                     {entry.action === 'quarantine' && entry.status === 'success' ? (
-                      <button className="btn small" disabled={busyId === entry.id} onClick={() => void restore(entry)}>
-                        {busyId === entry.id ? '還原中…' : '還原'}
-                      </button>
+                      Date.now() - entry.timestamp > retentionDays * 24 * 60 * 60 * 1000 ? (
+                        <span className="badge gray">已到期清除</span>
+                      ) : (
+                        <button className="btn small" disabled={busyId === entry.id} onClick={() => void restore(entry)}>
+                          {busyId === entry.id ? '還原中…' : '還原'}
+                        </button>
+                      )
                     ) : null}
                     {entry.action === 'trash' ? (
                       <button className="btn small" onClick={() => void openTrash(entry.devicePath)}>

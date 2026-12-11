@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { MediaSource, MediaSourceRequest } from '../shared/media'
+import type { AppSettings } from '../shared/settings'
 import type {
   CompareErrorPayload,
   CompareProgress,
@@ -37,6 +38,9 @@ const api = {
   readDir: (target: string) => ipcRenderer.invoke('fs:read-dir', target) as Promise<ReadDirResult>,
   mediaSource: (request: MediaSourceRequest) => ipcRenderer.invoke('media:source', request) as Promise<MediaSource>,
   setMediaPlayback: (active: boolean) => ipcRenderer.invoke('media:playback', active) as Promise<void>,
+  getSettings: () => ipcRenderer.invoke('settings:get') as Promise<AppSettings>,
+  updateSettings: (patch: Partial<AppSettings>) =>
+    ipcRenderer.invoke('settings:update', patch) as Promise<AppSettings>,
   chooseDirectory: () => ipcRenderer.invoke('dialog:choose-directory') as Promise<string | null>,
   measurePaths: (paths: string[]) =>
     ipcRenderer.invoke('fs:measure', paths) as Promise<Record<string, { files: number; bytes: number }>>,

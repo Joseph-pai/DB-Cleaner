@@ -26,6 +26,9 @@ import {
   restoreQuarantined
 } from './file-operations'
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
+import { purgeExpiredQuarantine } from './quarantine'
+import { loadSettings, updateSettings } from './settings'
+import type { AppSettings } from '../shared/settings'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
@@ -312,7 +315,19 @@ export function registerIpc(): void {
     }
 
     await appendOperationLogs(logs).catch(() => undefined)
+    void loadSettings()
+      .then((settings) => purgeExpiredQuarantine(quarantineRoot(), settings.quarantineRetentionDays))
+      .catch(() => undefined)
     return { batchId, action: 'delete' as const, results }
+  })
+
+  ipcMain.handle('settings:get', () => loadSettings())
+
+  ipcMain.handle('settings:update', async (_event, patch: unknown) => {
+    if (!patch || typeof patch !== 'object') throw new Error('無效的設定內容')
+    const settings = await updateSettings(patch as Partial<AppSettings>)
+    void purgeExpiredQuarantine(quarantineRoot(), settings.quarantineRetentionDays).catch(() => undefined)
+    return settings
   })
 
   ipcMain.handle('history:list', () => listOperationLogs())

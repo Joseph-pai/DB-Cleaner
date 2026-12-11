@@ -2,6 +2,9 @@ import { app, BrowserWindow, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { disposeIpc, registerIpc } from './ipc'
 import { registerMediaProtocol } from './media'
+import { purgeExpiredQuarantine } from './quarantine'
+import { quarantineRoot } from './operation-log'
+import { loadSettings } from './settings'
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -53,6 +56,9 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerMediaProtocol()
   registerIpc()
+  void loadSettings()
+    .then((settings) => purgeExpiredQuarantine(quarantineRoot(), settings.quarantineRetentionDays))
+    .catch(() => undefined)
   createWindow()
 
   app.on('activate', () => {

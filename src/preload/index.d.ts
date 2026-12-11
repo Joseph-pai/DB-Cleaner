@@ -1,4 +1,5 @@
 import type { MediaSource, MediaSourceRequest } from '../shared/media'
+import type { AppSettings } from '../shared/settings'
 import type {
   CompareErrorPayload,
   CompareProgress,
@@ -22,6 +23,8 @@ export interface DbCleanerApi {
   readDir: (target: string) => Promise<ReadDirResult>
   mediaSource: (request: MediaSourceRequest) => Promise<MediaSource>
   setMediaPlayback: (active: boolean) => Promise<void>
+  getSettings: () => Promise<AppSettings>
+  updateSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
   chooseDirectory: () => Promise<string | null>
   measurePaths: (paths: string[]) => Promise<Record<string, { files: number; bytes: number }>>
   createFolder: (parent: string, name: string) => Promise<OperationBatchResult>
