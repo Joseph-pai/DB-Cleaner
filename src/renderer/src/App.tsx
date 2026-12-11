@@ -8,7 +8,7 @@ import {
   type ReactElement
 } from 'react'
 import type { DeviceInfo, FileEntry, SortKey } from '../../shared/types'
-import { formatBytes, formatDate, fileTypeLabel } from '../../shared/format'
+import { formatBytes, formatDate } from '../../shared/format'
 import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
 import {
@@ -19,8 +19,9 @@ import {
   unsupportedAudioMessage,
   type ThumbnailSize
 } from '../../shared/media'
+import { type TranslationKey } from '../../shared/i18n'
 import { useAppStore } from './store'
-import { useI18n } from './i18n'
+import { useI18n, type Translate } from './i18n'
 import { Icon, type IconName } from './components/Icon'
 import { HistoryView } from './components/HistoryView'
 import { CompareView } from './components/CompareView'
@@ -70,6 +71,11 @@ function entryIcon(entry: FileEntry): { name: IconName; className: string } {
   return { name: 'file', className: '' }
 }
 
+function entryTypeLabel(t: Translate, entry: { isDirectory: boolean; ext: string }): string {
+  if (entry.isDirectory) return t('typeFolder')
+  return entry.ext ? entry.ext.toUpperCase() : t('typeFile')
+}
+
 function pathSegments(cwd: string, platform: string): { label: string; path: string }[] {
   if (!cwd) return []
   if (platform === 'win32') {
@@ -113,6 +119,7 @@ function TreeRow({
   const loading = useAppStore((state) => state.loadingChildren.includes(entry.path))
   const active = useAppStore((state) => state.activeEntry?.path === entry.path)
   const checked = useAppStore((state) => state.selection.includes(entry.path))
+  const { t } = useI18n()
   const { toggleExpand, openDir, setActive, toggleChecked } = useAppStore.getState()
 
   return (
@@ -124,7 +131,7 @@ function TreeRow({
         <button
           className={`tree-toggle${children && children.length === 0 && expanded ? ' empty' : ''}`}
           onClick={() => void toggleExpand(entry.path)}
-          aria-label={expanded ? '收合' : '展開'}
+          aria-label={expanded ? t('collapse') : t('expand')}
         >
           <Icon name="chevron" className="sm" />
         </button>
@@ -133,7 +140,7 @@ function TreeRow({
           className="tree-check"
           checked={checked}
           onChange={() => toggleChecked(entry.path)}
-          aria-label={`選取 ${entry.name}`}
+          aria-label={t('selectItem', { name: entry.name })}
         />
         <button
           className="tree-label"
@@ -150,8 +157,8 @@ function TreeRow({
       </div>
       {expanded ? (
         <div className="tree-children">
-          {loading ? <div className="tree-loading">載入中…</div> : null}
-          {!loading && children && children.length === 0 ? <div className="tree-empty">沒有子資料夾</div> : null}
+          {loading ? <div className="tree-loading">{t('loading')}</div> : null}
+          {!loading && children && children.length === 0 ? <div className="tree-empty">{t('treeNoSubfolders')}</div> : null}
           {(children ?? []).map((child) => (
             <TreeRow key={child.path} entry={child} depth={0} />
           ))}
@@ -164,6 +171,7 @@ function TreeRow({
 function DeviceTree(): ReactElement {
   const devices = useAppStore((state) => state.devices)
   const devicesLoading = useAppStore((state) => state.devicesLoading)
+  const { t } = useI18n()
 
   const deviceEntry = (device: DeviceInfo): FileEntry => ({
     name: device.name,
@@ -176,14 +184,14 @@ function DeviceTree(): ReactElement {
 
   return (
     <div className="tree-scroll">
-      {devicesLoading ? <div className="tree-loading">偵測裝置中…</div> : null}
-      {!devicesLoading && devices.length === 0 ? <div className="tree-empty">未偵測到可用裝置</div> : null}
+      {devicesLoading ? <div className="tree-loading">{t('detectingDevices')}</div> : null}
+      {!devicesLoading && devices.length === 0 ? <div className="tree-empty">{t('noDevices')}</div> : null}
       {devices.map((device) => (
         <TreeRow
           key={device.path}
           entry={deviceEntry(device)}
           depth={0}
-          badge={device.removable ? '外接' : undefined}
+          badge={device.removable ? t('external') : undefined}
         />
       ))}
     </div>
@@ -199,6 +207,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
+  const { t } = useI18n()
   const lastIndexRef = useRef<number | null>(null)
 
   const sorted = useMemo(
@@ -222,7 +231,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
     return (
       <div className="empty-state">
         <Icon name="refresh" />
-        <strong>正在讀取目錄…</strong>
+        <strong>{t('readingDirectory')}</strong>
       </div>
     )
   }
@@ -231,8 +240,8 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && kindFilter !== 'all' ? '沒有符合篩選的項目' : '這個資料夾沒有項目'}</strong>
-        <span>{entries.length > 0 && kindFilter !== 'all' ? '切換類型篩選即可看到其他項目' : '可能為空，或內容受到權限限制'}</span>
+        <strong>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItems') : t('folderEmpty')}</strong>
+        <span>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
       </div>
     )
   }
@@ -248,13 +257,13 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                 className="table-check"
                 checked={allSelected}
                 onChange={() => setSelection(allSelected ? [] : sorted.map((entry) => entry.path))}
-                aria-label="全選目前項目"
+                aria-label={t('selectAllAria')}
               />
             </th>
-            {header('name', '名稱')}
-            {header('size', '大小')}
-            {header('mtime', '修改時間')}
-            {header('type', '類型')}
+            {header('name', t('sortName'))}
+            {header('size', t('sortSize'))}
+            {header('mtime', t('sortMtime'))}
+            {header('type', t('sortType'))}
           </tr>
         </thead>
         <tbody>
@@ -292,7 +301,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                       }
                       lastIndexRef.current = index
                     }}
-                    aria-label={`選取 ${entry.name}`}
+                    aria-label={t('selectItem', { name: entry.name })}
                   />
                 </td>
                 <td>
@@ -305,7 +314,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                 </td>
                 <td>{formatBytes(size)}</td>
                 <td>{formatDate(entry.mtime)}</td>
-                <td>{fileTypeLabel(entry)}</td>
+                <td>{entryTypeLabel(t, entry)}</td>
               </tr>
             )
           })}
@@ -330,20 +339,21 @@ function FileGrid({
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
+  const { t } = useI18n()
   const sorted = useMemo(
     () => sortEntries(entries, sort.key, sort.order).filter((entry) => matchesKind(entry.name, entry.isDirectory, kindFilter)),
     [entries, sort, kindFilter]
   )
 
   if (loading) {
-    return <div className="empty-state"><Icon name="refresh" /><strong>正在讀取目錄…</strong></div>
+    return <div className="empty-state"><Icon name="refresh" /><strong>{t('readingDirectory')}</strong></div>
   }
   if (sorted.length === 0) {
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && kindFilter !== 'all' ? '沒有符合篩選的項目' : '這個資料夾沒有項目'}</strong>
-        <span>{entries.length > 0 && kindFilter !== 'all' ? '切換類型篩選即可看到其他項目' : '可能為空，或內容受到權限限制'}</span>
+        <strong>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItems') : t('folderEmpty')}</strong>
+        <span>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
       </div>
     )
   }
@@ -383,7 +393,7 @@ function FileGrid({
                   type="checkbox"
                   checked={checked}
                   onChange={() => toggleChecked(entry.path)}
-                  aria-label={`選取 ${entry.name}`}
+                  aria-label={t('selectItem', { name: entry.name })}
                 />
               </div>
               <div className="grid-preview" style={{ height: thumbnailSize }}>
@@ -394,7 +404,7 @@ function FileGrid({
                 )}
               </div>
               <strong className="grid-name">{entry.name}</strong>
-              <span className="grid-meta">{formatBytes(size)} · {fileTypeLabel(entry)}</span>
+              <span className="grid-meta">{formatBytes(size)} · {entryTypeLabel(t, entry)}</span>
             </div>
           )
         })}
@@ -414,13 +424,14 @@ function Inspector({
 }): ReactElement {
   const activeEntry = useAppStore((state) => state.activeEntry)
   const folderSizes = useAppStore((state) => state.folderSizes)
+  const { t } = useI18n()
   const icon = activeEntry ? entryIcon(activeEntry) : null
 
   return (
     <>
       {!activeEntry ? (
         <div className="inspect-section">
-          <p className="empty-hint">從左側目錄或中央列表選擇一個項目，這裡會顯示完整路徑、大小與修改時間。</p>
+          <p className="empty-hint">{t('inspectorEmptyHint')}</p>
         </div>
       ) : (
         <>
@@ -438,47 +449,49 @@ function Inspector({
                 <Icon name={activeEntry.isDirectory ? 'folder' : icon?.name ?? 'file'} className="lg" />
                 <span>
                   {activeEntry.isDirectory
-                    ? '資料夾'
+                    ? t('typeFolder')
                     : isAudioCandidate(activeEntry.ext)
-                      ? unsupportedAudioMessage(activeEntry.ext) ?? '可在下方播放器試聽此音訊'
-                      : '此類型沒有內建預覽'}
+                      ? unsupportedAudioMessage(activeEntry.ext)
+                        ? t('audioUnsupportedHint', { ext: activeEntry.ext.toUpperCase() })
+                        : t('previewAudioHint')
+                      : t('previewUnsupported')}
                 </span>
               </div>
             )}
           </div>
           <div className="inspect-section">
-            <h3>基本資訊</h3>
+            <h3>{t('basicInfo')}</h3>
             <dl className="meta-list">
-              <dt>完整路徑</dt>
+              <dt>{t('fullPath')}</dt>
               <dd>{activeEntry.path}</dd>
-              <dt>類型</dt>
-              <dd>{fileTypeLabel(activeEntry)}</dd>
-              <dt>大小</dt>
+              <dt>{t('sortType')}</dt>
+              <dd>{entryTypeLabel(t, activeEntry)}</dd>
+              <dt>{t('sortSize')}</dt>
               <dd>
                 {activeEntry.isDirectory
                   ? formatBytes(folderSizes[activeEntry.path])
                   : formatBytes(activeEntry.size)}
               </dd>
-              <dt>修改時間</dt>
+              <dt>{t('sortMtime')}</dt>
               <dd>{formatDate(activeEntry.mtime)}</dd>
             </dl>
           </div>
           <div className="inspect-section">
-            <h3>操作</h3>
+            <h3>{t('actionColumn')}</h3>
             <div className="inspect-actions">
               {!activeEntry.isDirectory && isAudioCandidate(activeEntry.ext) ? (
                 <button className="btn soft" onClick={() => onPlay(activeEntry)}>
                   <Icon name="play" className="sm" />
-                  試聽音訊
+                  {t('playAudio')}
                 </button>
               ) : null}
               <button className="btn" onClick={() => onMove(activeEntry)}>
                 <Icon name="move" className="sm" />
-                移動到…
+                {t('moveTo')}
               </button>
               <button className="btn danger-ghost" onClick={() => onDelete(activeEntry)}>
                 <Icon name="trash" className="sm" />
-                刪除…
+                {t('deleteEllipsis')}
               </button>
             </div>
           </div>
@@ -495,6 +508,7 @@ function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactEleme
   const skippedCount = useAppStore((state) => state.skippedCount)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const cancelScan = useAppStore((state) => state.cancelScan)
+  const { t } = useI18n()
 
   const selectedBytes = useMemo(() => {
     return entries
@@ -512,11 +526,13 @@ function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactEleme
               <div className="scan-fill indeterminate" />
             </div>
             <span>
-              掃描中 · {scan.progress?.files.toLocaleString() ?? 0} 個檔案 ·{' '}
-              {formatBytes(scan.progress?.bytes ?? 0)}
+              {t('scanRunning', {
+                files: scan.progress?.files.toLocaleString() ?? 0,
+                bytes: formatBytes(scan.progress?.bytes ?? 0)
+              })}
             </span>
             <button className="btn small" onClick={() => void cancelScan()}>
-              取消
+              {t('cancel')}
             </button>
           </div>
         </>
@@ -524,54 +540,58 @@ function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactEleme
         <>
           <span className="status-dot done" />
           <span>
-            掃描完成：{scan.result.files.toLocaleString()} 個檔案 · {scan.result.folders.toLocaleString()} 個資料夾 ·{' '}
-            {formatBytes(scan.result.bytes)} · {Math.round(scan.result.durationMs)} ms
+            {t('scanDone', {
+              files: scan.result.files.toLocaleString(),
+              folders: scan.result.folders.toLocaleString(),
+              bytes: formatBytes(scan.result.bytes),
+              ms: Math.round(scan.result.durationMs)
+            })}
           </span>
           {scan.result.skipped.length > 0 ? (
             <button
               type="button"
               className="badge amber"
               style={{ border: 0, cursor: 'pointer' }}
-              title="查看略過項目與原因"
+              title={t('viewSkipped')}
               onClick={onShowSkipped}
             >
-              略過 {scan.result.skipped.length} 項
+              {t('skippedBadge', { count: scan.result.skipped.length })}
             </button>
           ) : null}
           {scan.result.skipped.some((item) => item.reason === 'offline') ? (
-            <span className="danger-text">裝置離線，該來源已中止</span>
+            <span className="danger-text">{t('scanOfflineNotice')}</span>
           ) : null}
         </>
       ) : scan.status === 'error' ? (
         <>
           <span className="status-dot error" />
-          <span>掃描失敗：{scan.error}</span>
+          <span>{t('scanFailed', { message: scan.error ?? '' })}</span>
         </>
       ) : (
         <>
           <span className="status-dot" />
-          <span>就緒</span>
+          <span>{t('ready')}</span>
         </>
       )}
 
       <span className="spacer" />
       {skippedCount > 0 ? (
         <button type="button" className="status-link" onClick={onShowSkipped}>
-          此目錄有 {skippedCount} 項無法讀取
+          {t('unreadableCount', { count: skippedCount })}
         </button>
       ) : null}
-      <span>已選 {selection.length} 項</span>
-      <span>選取容量 {selection.length > 0 ? formatBytes(selectedBytes) : '—'}</span>
+      <span>{t('selectedSummary', { count: selection.length })}</span>
+      <span>{t('selectedBytes', { value: selection.length > 0 ? formatBytes(selectedBytes) : '—' })}</span>
     </div>
   )
 }
 
-const skipReasonLabels: Record<string, string> = {
-  permission: '權限不足',
-  missing: '已不存在',
-  offline: '裝置離線',
-  excluded: '排除清單',
-  error: '讀取錯誤'
+const skipReasonKeys: Record<string, TranslationKey> = {
+  permission: 'skipReasonPermission',
+  missing: 'skipReasonMissing',
+  offline: 'skipReasonOffline',
+  excluded: 'skipReasonExcluded',
+  error: 'skipReasonError'
 }
 
 function SkippedDialog({ onClose }: { onClose: () => void }): ReactElement {
@@ -579,43 +599,42 @@ function SkippedDialog({ onClose }: { onClose: () => void }): ReactElement {
   const skippedCount = useAppStore((state) => state.skippedCount)
   const skipped = scan.result?.skipped ?? []
   const offline = skipped.filter((item) => item.reason === 'offline').length
+  const { t } = useI18n()
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
         <div className="modal-heading">
-          <strong>略過項目</strong>
-          <button className="icon-btn" onClick={onClose} aria-label="關閉">
+          <strong>{t('skippedTitle')}</strong>
+          <button className="icon-btn" onClick={onClose} aria-label={t('close')}>
             <Icon name="x" className="sm" />
           </button>
         </div>
-        <p className="empty-hint">
-          權限不足、裝置離線與排除清單中的項目不會被掃描，也不會被修改。系統關鍵目錄（如 /System、C:\Windows）一律禁止刪除或移動。
-        </p>
+        <p className="empty-hint">{t('skippedHint')}</p>
         {offline > 0 ? (
-          <div className="notice error">
-            {offline} 項因裝置離線而中止；請重新連接裝置後再掃描。
-          </div>
+          <div className="notice error">{t('skippedOfflineNotice', { count: offline })}</div>
         ) : null}
         {skipped.length > 0 ? (
           <div className="operation-results">
             {skipped.slice(0, 200).map((item) => (
               <div key={`${item.path}-${item.reason}`}>
-                <span className="badge amber">{skipReasonLabels[item.reason] ?? item.reason}</span>
+                <span className="badge amber">
+                  {skipReasonKeys[item.reason] ? t(skipReasonKeys[item.reason]) : item.reason}
+                </span>
                 <span title={item.path}>{item.path}</span>
                 {item.message ? <small>{item.message}</small> : null}
               </div>
             ))}
-            {skipped.length > 200 ? <small>僅顯示前 200 項</small> : null}
+            {skipped.length > 200 ? <small>{t('showingFirst200')}</small> : null}
           </div>
         ) : (
           <p className="empty-hint">
-            {skippedCount > 0 ? `此目錄有 ${skippedCount} 項無法讀取` : '目前沒有略過項目'}
+            {skippedCount > 0 ? t('unreadableCount', { count: skippedCount }) : t('noSkippedItems')}
           </p>
         )}
         <div className="modal-actions">
           <button className="btn" onClick={onClose}>
-            關閉
+            {t('close')}
           </button>
         </div>
       </div>
@@ -672,7 +691,11 @@ export default function App(): ReactElement {
   const playAudio = (entry: FileEntry) => {
     const unsupported = unsupportedAudioMessage(entry.ext)
     if (unsupported || !isSupportedAudio(entry.ext)) {
-      setOperationMessage(unsupported ?? `不支援 ${entry.ext.toUpperCase() || '此'} 音訊格式`)
+      setOperationMessage(
+        unsupported
+          ? t('audioUnsupportedHint', { ext: entry.ext.toUpperCase() })
+          : t('unsupportedAudioFormat', { ext: entry.ext.toUpperCase() || t('thisLabel') })
+      )
       return
     }
     setOperationMessage('')
@@ -849,7 +872,7 @@ export default function App(): ReactElement {
               </option>
             ))}
           </select>
-          <button className="icon-btn" title="重新偵測裝置" onClick={() => void refreshDevices()}>
+          <button className="icon-btn" title={t('refreshDevices')} onClick={() => void refreshDevices()}>
             <Icon name="refresh" className="sm" />
           </button>
         </div>
@@ -1159,17 +1182,17 @@ export default function App(): ReactElement {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <strong style={{ fontSize: 17 }}>{t('about')}</strong>
-              <button className="icon-btn" onClick={() => setInfoOpen(false)} aria-label="關閉">
+              <button className="icon-btn" onClick={() => setInfoOpen(false)} aria-label={t('close')}>
                 <Icon name="x" className="sm" />
               </button>
             </div>
             <p className="empty-hint" style={{ margin: 0 }}>
-              本工具用於整理本機與外接裝置的檔案，並以內容雜湊安全地找出重複項目。
+              {t('aboutBody')}
               <br />
               <br />
-              目前版本已完成：裝置偵測與樹狀瀏覽、非同步掃描、安全檔案操作與清理紀錄、三層雜湊重複比對、縮圖與音訊試聽，以及跨平台打包與自動發佈。
+              {t('aboutFeatures')}
               <br />
-              本機刪除會進入 App 隔離區，可完整還原；外接裝置優先使用系統垃圾桶。重複清理必須逐組手動指定主要保留。
+              {t('aboutSafety')}
             </p>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { DEFAULT_EXCLUSIONS } from '../../shared/exclusions'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/settings'
 import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
+import { translate } from '../../shared/i18n'
 
 export interface ScanState {
   status: 'idle' | 'running' | 'done' | 'error' | 'cancelled'
@@ -206,12 +207,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const [check] = await window.api.checkAccess([root])
       if (check && !check.ok) {
+        const language = get().settings.language
         const message =
           check.reason === 'permission'
-            ? '無法讀取來源（權限不足）。請在系統設定開啟「完整磁碟存取權限」後重新啟動 App。'
+            ? translate(language, 'scanPermissionError')
             : check.reason === 'missing'
-              ? '來源資料夾不存在或裝置已離線，已停止掃描。'
-              : `無法讀取來源：${check.message ?? '未知錯誤'}`
+              ? translate(language, 'scanMissingError')
+              : translate(language, 'scanReadError', {
+                  message: check.message ?? translate(language, 'unknownError')
+                })
         set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: message } })
         return
       }

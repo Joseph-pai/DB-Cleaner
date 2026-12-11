@@ -9,6 +9,7 @@ import type {
 } from '../../../shared/types'
 import { formatBytes } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
+import { useI18n, type Translate } from '../i18n'
 import { Icon } from './Icon'
 
 export type OperationDialogRequest =
@@ -30,11 +31,11 @@ interface Props {
   onCompleted: (message: string) => void
 }
 
-function resultLabel(result: OperationItemResult): string {
-  if (result.status === 'success') return '成功'
-  if (result.status === 'skipped') return '略過'
-  if (result.status === 'requires-permanent') return '需永久刪除確認'
-  return '失敗'
+function resultLabel(t: Translate, result: OperationItemResult): string {
+  if (result.status === 'success') return t('statusSuccess')
+  if (result.status === 'skipped') return t('statusSkipped')
+  if (result.status === 'requires-permanent') return t('resultRequiresPermanent')
+  return t('statusFailed')
 }
 
 export function OperationDialog({ request, cwd, devices, onClose, onCompleted }: Props): ReactElement {
@@ -50,6 +51,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   const [measured, setMeasured] = useState<Record<string, number>>({})
   const [measuring, setMeasuring] = useState(false)
   const [measureFailed, setMeasureFailed] = useState(false)
+  const { t } = useI18n()
 
   const entries = request.type === 'create-folder' ? [] : request.entries
   const guard = request.type === 'move' || request.type === 'delete' ? request.guard : undefined
@@ -95,21 +97,23 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   const totalBytes = entries.reduce((sum, entry) => sum + (entry.size ?? measured[entry.path] ?? 0), 0)
   const title =
     request.type === 'create-folder'
-      ? '新增資料夾'
+      ? t('newFolder')
       : request.type === 'rename'
-        ? '重新命名'
+        ? t('rename')
         : request.type === 'copy'
-          ? '複製所選項目'
+          ? t('dialogCopyTitle')
           : request.type === 'move'
-            ? '移動所選項目'
-            : '刪除確認'
+            ? t('dialogMoveTitle')
+            : t('dialogDeleteTitle')
 
   const finish = (batch: OperationBatchResult) => {
     const success = batch.results.filter((item) => item.status === 'success').length
     const failed = batch.results.filter((item) => item.status === 'failed').length
     const skipped = batch.results.filter((item) => item.status === 'skipped').length
     const requires = batch.results.filter((item) => item.status === 'requires-permanent')
-    const summary = `成功 ${success} 項${failed ? `・失敗 ${failed} 項` : ''}${skipped ? `・略過 ${skipped} 項` : ''}`
+    const summary = `${t('summarySuccess', { count: success })}${failed ? t('summaryFailed', { count: failed }) : ''}${
+      skipped ? t('summarySkipped', { count: skipped }) : ''
+    }`
     if (success + failed + skipped > 0) onCompleted(summary)
     if (requires.length > 0) {
       setPendingPermanent(requires.map((item) => item.source))
@@ -147,16 +151,19 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
       <div className="modal-card" onClick={(event) => event.stopPropagation()}>
         <div className="modal-heading">
           <strong>{title}</strong>
-          <button className="icon-btn" onClick={onClose} disabled={busy} aria-label="關閉">
+          <button className="icon-btn" onClick={onClose} disabled={busy} aria-label={t('close')}>
             <Icon name="x" className="sm" />
           </button>
         </div>
 
         {request.type !== 'create-folder' ? (
           <div className="operation-summary">
-            <strong>{entries.length}</strong> 個項目・{measuring ? '容量計算中…' : formatBytes(totalBytes)}
-            {measureFailed ? <span className="danger-text">部分資料夾容量無法計算</span> : null}
-            {pendingPermanent.length > 0 ? <span className="danger-text">其中 {pendingPermanent.length} 項將永久刪除</span> : null}
+            <strong>{entries.length}</strong>{' '}
+            {t('dialogItemsSuffix', { size: measuring ? t('dialogMeasuring') : formatBytes(totalBytes) })}
+            {measureFailed ? <span className="danger-text">{t('dialogMeasureFailed')}</span> : null}
+            {pendingPermanent.length > 0 ? (
+              <span className="danger-text">{t('dialogPermanentWarning', { count: pendingPermanent.length })}</span>
+            ) : null}
           </div>
         ) : null}
 
@@ -164,8 +171,11 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
           <div className="notice error">
             {ignoredWarnings.map((warning) => (
               <div key={warning.name}>
-                資料夾「{warning.name}」內另有 {warning.files} 個未納入比對的項目（
-                {formatBytes(warning.bytes)}），刪除時會一併移除。
+                {t('dialogIgnoredWarning', {
+                  name: warning.name,
+                  files: warning.files,
+                  size: formatBytes(warning.bytes)
+                })}
               </div>
             ))}
           </div>
@@ -173,12 +183,12 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
         {request.type === 'create-folder' ? (
           <label className="field">
-            <span>資料夾名稱</span>
+            <span>{t('dialogFolderName')}</span>
             <input
               autoFocus
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="輸入新資料夾名稱"
+              placeholder={t('dialogFolderNamePlaceholder')}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !confirmDisabled) void run(() => window.api.createFolder(cwd, name))
               }}
@@ -188,7 +198,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
         {request.type === 'rename' ? (
           <label className="field">
-            <span>新名稱</span>
+            <span>{t('dialogNewName')}</span>
             <input
               autoFocus
               value={name}
@@ -205,9 +215,9 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
         {request.type === 'copy' || request.type === 'move' ? (
           <>
             <label className="field">
-              <span>{request.type === 'copy' ? '要複製到哪個資料夾？' : '要移動到哪個資料夾？'}</span>
+              <span>{request.type === 'copy' ? t('dialogCopyDestination') : t('dialogMoveDestination')}</span>
               <div className="destination-row">
-                <input value={destination} readOnly placeholder="請選擇目的地" />
+                <input value={destination} readOnly placeholder={t('dialogChooseDestination')} />
                 <button
                   className="btn"
                   disabled={busy}
@@ -217,17 +227,17 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
                     })
                   }}
                 >
-                  瀏覽…
+                  {t('dialogBrowse')}
                 </button>
               </div>
             </label>
             <div className="field">
-              <span>目的地已有同名項目時</span>
+              <span>{t('dialogConflictHeading')}</span>
               <div className="radio-group">
                 {([
-                  ['skip', '略過'],
-                  ['rename', '自動改名'],
-                  ['overwrite', '覆蓋']
+                  ['skip', t('statusSkipped')],
+                  ['rename', t('conflictRename')],
+                  ['overwrite', t('conflictOverwrite')]
                 ] as const).map(([value, label]) => (
                   <label key={value}>
                     <input
@@ -248,7 +258,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
                   checked={overwriteConfirmed}
                   onChange={(event) => setOverwriteConfirmed(event.target.checked)}
                 />
-                我了解同名項目會被覆蓋，原有內容無法復原
+                {t('dialogOverwriteConfirm')}
               </label>
             ) : null}
           </>
@@ -260,9 +270,11 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
               const external = isExternalPath(devices, entry.path)
               return (
                 <div key={entry.path}>
-                  <span className={`badge ${external ? 'amber' : 'blue'}`}>{external ? '外接' : '本機'}</span>
+                  <span className={`badge ${external ? 'amber' : 'blue'}`}>
+                    {external ? t('external') : t('local')}
+                  </span>
                   <span title={entry.path}>{entry.name}</span>
-                  <small>{external ? '系統垃圾桶' : 'App 隔離區・可還原'}</small>
+                  <small>{external ? t('systemTrash') : t('appQuarantine')}</small>
                 </div>
               )
             })}
@@ -271,8 +283,8 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
         {pendingPermanent.length > 0 ? (
           <div className="permanent-box">
-            <strong>以下項目不支援系統垃圾桶</strong>
-            <p>繼續將永久刪除，無法復原。系統不會自動升級刪除方式，必須由你再次確認。</p>
+            <strong>{t('dialogPermanentTitle')}</strong>
+            <p>{t('dialogPermanentHint')}</p>
             <div className="permanent-paths">
               {pendingPermanent.map((path) => (
                 <div key={path}>{path}</div>
@@ -284,7 +296,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
                 checked={permanentConfirmed}
                 onChange={(event) => setPermanentConfirmed(event.target.checked)}
               />
-              我了解這些項目將永久刪除且無法復原
+              {t('dialogPermanentConfirm')}
             </label>
           </div>
         ) : null}
@@ -294,7 +306,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
             {results.map((result) => (
               <div key={`${result.source}-${result.status}`}>
                 <span className={`badge ${result.status === 'success' ? 'green' : result.status === 'skipped' ? 'gray' : 'red'}`}>
-                  {resultLabel(result)}
+                  {resultLabel(t, result)}
                 </span>
                 <span title={result.source}>{result.source}</span>
                 {result.message ? <small>{result.message}</small> : null}
@@ -307,7 +319,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
         <div className="modal-actions">
           <button className="btn" onClick={onClose} disabled={busy}>
-            {results ? '完成' : '取消'}
+            {results ? t('done') : t('cancel')}
           </button>
           {!results ? (
             <button
@@ -354,18 +366,18 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
               }}
             >
               {busy
-                ? '處理中…'
+                ? t('processing')
                 : pendingPermanent.length > 0
-                  ? '永久刪除'
+                  ? t('actionPermanentDelete')
                   : request.type === 'delete'
-                    ? '確認刪除'
+                    ? t('confirmDelete')
                     : request.type === 'copy'
-                      ? '確認複製'
+                      ? t('confirmCopy')
                       : request.type === 'move'
-                        ? '確認移動'
+                        ? t('confirmMove')
                         : request.type === 'rename'
-                          ? '重新命名'
-                          : '確認'}
+                          ? t('rename')
+                          : t('confirm')}
             </button>
           ) : null}
         </div>

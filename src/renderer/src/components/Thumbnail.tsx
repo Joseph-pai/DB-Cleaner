@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import type { FileEntry } from '../../../shared/types'
 import type { ThumbnailSize } from '../../../shared/media'
+import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
 function readableError(error: unknown): string {
@@ -23,6 +24,7 @@ export function Thumbnail({
   const [url, setUrl] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
+  const { t } = useI18n()
 
   useEffect(() => {
     if (eager || visible) return
@@ -73,13 +75,13 @@ export function Thumbnail({
           onError={() => {
             setUrl('')
             setLoaded(false)
-            setError('圖片載入失敗，可能已移動、離線或格式不受系統支援')
+            setError(t('thumbnailError'))
           }}
         />
       ) : (
         <div className="thumbnail-placeholder">
           <Icon name="image" className="lg" />
-          {visible && !error ? <span>縮圖中…</span> : null}
+          {visible && !error ? <span>{t('thumbnailLoading')}</span> : null}
           {error ? <span className="thumbnail-error">{error}</span> : null}
         </div>
       )}

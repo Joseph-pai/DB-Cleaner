@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { FileEntry } from '../../../shared/types'
 import { formatPlaybackTime, isSupportedAudio, unsupportedAudioMessage } from '../../../shared/media'
+import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
 const VOLUME_KEY = 'db-cleaner:volume'
@@ -38,6 +39,7 @@ export function AudioPlayer({
   const [currentTime, setCurrentTime] = useState(0)
   const [volume, setVolume] = useState(initialVolume)
   const [error, setError] = useState('')
+  const { t } = useI18n()
   const autoplayRef = useRef(autoplay)
   autoplayRef.current = autoplay
 
@@ -58,7 +60,11 @@ export function AudioPlayer({
 
     const unsupported = unsupportedAudioMessage(track.ext)
     if (!isSupportedAudio(track.ext)) {
-      setError(unsupported ?? `不支援 ${track.ext.toUpperCase() || '此'} 音訊格式`)
+      setError(
+        unsupported
+          ? t('audioUnsupportedHint', { ext: track.ext.toUpperCase() })
+          : t('unsupportedAudioFormat', { ext: track.ext.toUpperCase() || t('thisLabel') })
+      )
       return
     }
 
@@ -82,7 +88,7 @@ export function AudioPlayer({
     if (!autoplayRef.current) return
     void audio.play().catch((reason: unknown) => {
       setPlaying(false)
-      setError(`無法自動播放，請按播放鍵重試。${readableError(reason)}`)
+      setError(t('playerAutoplayFailed', { message: readableError(reason) }))
     })
   }, [source])
 
@@ -105,7 +111,7 @@ export function AudioPlayer({
       return
     }
     setError('')
-    void audio.play().catch((reason: unknown) => setError(`播放失敗：${readableError(reason)}`))
+    void audio.play().catch((reason: unknown) => setError(t('playerPlayFailed', { message: readableError(reason) })))
   }
 
   const seek = (value: number) => {
@@ -141,7 +147,7 @@ export function AudioPlayer({
       onError={() => {
         if (!source) return
         setPlaying(false)
-        setError('音訊載入或解碼失敗；請確認檔案未離線、未損毀，且系統支援此編碼。')
+        setError(t('playerLoadFailed'))
         void window.api.setMediaPlayback(false)
       }}
     />
@@ -155,16 +161,23 @@ export function AudioPlayer({
           <span className="player-cover"><Icon name="music" /></span>
           <div className="player-title">
             <strong>{track.name}</strong>
-            <span className={error ? 'player-error' : ''}>{error || (playing ? '播放中' : '已暫停')}</span>
+            <span className={error ? 'player-error' : ''}>
+              {error || (playing ? t('playerPlaying') : t('playerPaused'))}
+            </span>
           </div>
         </div>
-        <button className="icon-btn" onClick={togglePlayback} disabled={!source} title={playing ? '暫停' : '播放'}>
+        <button
+          className="icon-btn"
+          onClick={togglePlayback}
+          disabled={!source}
+          title={playing ? t('pause') : t('play')}
+        >
           <Icon name={playing ? 'pause' : 'play'} />
         </button>
-        <button className="icon-btn" onClick={onToggle} title="展開播放器">
+        <button className="icon-btn" onClick={onToggle} title={t('playerExpand')}>
           <Icon name="collapseUp" className="sm" />
         </button>
-        <button className="icon-btn" onClick={onClose} title="關閉播放器">
+        <button className="icon-btn" onClick={onClose} title={t('playerClose')}>
           <Icon name="x" className="sm" />
         </button>
       </div>
@@ -184,13 +197,18 @@ export function AudioPlayer({
         </div>
       </div>
       <div className="player-controls">
-        <button className="icon-btn" onClick={() => previous && onChangeTrack(previous)} disabled={!previous} title="上一首">
+        <button className="icon-btn" onClick={() => previous && onChangeTrack(previous)} disabled={!previous} title={t('playerPrev')}>
           <Icon name="prev" />
         </button>
-        <button className="icon-btn primary" onClick={togglePlayback} disabled={!source} title={playing ? '暫停' : '播放'}>
+        <button
+          className="icon-btn primary"
+          onClick={togglePlayback}
+          disabled={!source}
+          title={playing ? t('pause') : t('play')}
+        >
           <Icon name={playing ? 'pause' : 'play'} />
         </button>
-        <button className="icon-btn" onClick={() => next && onChangeTrack(next)} disabled={!next} title="下一首">
+        <button className="icon-btn" onClick={() => next && onChangeTrack(next)} disabled={!next} title={t('playerNext')}>
           <Icon name="next" />
         </button>
       </div>
@@ -205,7 +223,7 @@ export function AudioPlayer({
           value={Math.min(currentTime, duration || 0)}
           onChange={(event) => seek(Number(event.target.value))}
           disabled={!source || duration <= 0}
-          aria-label="播放進度"
+          aria-label={t('playerProgress')}
         />
         <span className="player-time">{formatPlaybackTime(duration)}</span>
       </div>
@@ -219,13 +237,13 @@ export function AudioPlayer({
           step={0.05}
           value={volume}
           onChange={(event) => setVolume(Number(event.target.value))}
-          aria-label="音量"
+          aria-label={t('playerVolume')}
         />
       </div>
-      <button className="icon-btn" onClick={onToggle} title="收合播放器">
+      <button className="icon-btn" onClick={onToggle} title={t('playerCollapse')}>
         <Icon name="collapseDown" className="sm" />
       </button>
-      <button className="icon-btn" onClick={onClose} title="關閉播放器">
+      <button className="icon-btn" onClick={onClose} title={t('playerClose')}>
         <Icon name="x" className="sm" />
       </button>
     </div>

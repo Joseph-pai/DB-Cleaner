@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
 import type { OperationLogEntry, RestoreCandidate, RestoreConflict } from '../../../shared/types'
-import { ACTION_LABELS, STATUS_LABELS } from '../../../shared/history'
+import { ACTION_LABEL_KEYS, STATUS_LABEL_KEYS, translateReason } from '../../../shared/i18n'
 import { formatBytes, formatDate, humanPathName } from '../../../shared/format'
+import { useAppStore } from '../store'
+import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
 type Tab = 'logs' | 'restore'
@@ -23,6 +25,8 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
     destination: string
     targetDirectory?: string
   } | null>(null)
+  const language = useAppStore((state) => state.settings.language)
+  const { t } = useI18n()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -69,7 +73,7 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
         ? await window.api.restoreOperationTo(id, targetDirectory, policy)
         : await window.api.restoreOperation(id, policy)
       const destination = result.results[0]?.destination
-      setMessage(destination ? `已還原到：${destination}` : '還原完成')
+      setMessage(destination ? t('historyRestoredTo', { path: destination }) : t('historyRestoreDone'))
       await load()
     } catch (cause) {
       setError((cause as Error).message)
@@ -106,7 +110,7 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
     setError('')
     try {
       const path = await window.api.exportHistory()
-      if (path) setMessage(`已匯出紀錄：${path}`)
+      if (path) setMessage(t('historyExported', { path }))
     } catch (cause) {
       setError((cause as Error).message)
     }
@@ -130,24 +134,22 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
     <section className="view" hidden={hidden}>
       <div className="view-head">
         <div>
-          <div className="eyebrow">安全紀錄</div>
-          <h1 className="view-title">復原中心</h1>
-          <div className="breadcrumb">
-            隔離區項目可還原回原位置；移動項目會反向移回來源。隔離區保留 {retentionDays} 天，到期自動清除。
-          </div>
+          <div className="eyebrow">{t('historyEyebrow')}</div>
+          <h1 className="view-title">{t('historyTitle')}</h1>
+          <div className="breadcrumb">{t('historySubtitle', { days: retentionDays })}</div>
         </div>
         <div className="head-actions">
           <button className="btn" onClick={() => void exportCsv()} disabled={logs.length === 0}>
             <Icon name="download" className="sm" />
-            匯出 CSV
+            {t('exportCsv')}
           </button>
           <button className="btn" onClick={() => void openTrash()}>
             <Icon name="trash" className="sm" />
-            開啟系統垃圾桶
+            {t('openSystemTrash')}
           </button>
           <button className="btn" onClick={() => void load()} disabled={loading}>
             <Icon name="refresh" className="sm" />
-            重新整理
+            {t('refresh')}
           </button>
         </div>
       </div>
@@ -155,10 +157,10 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
       <div className="history-tabs">
         <div className="view-switch">
           <button className={tab === 'logs' ? 'active' : ''} onClick={() => setTab('logs')}>
-            操作紀錄（{logs.length}）
+            {t('historyLogsTab', { count: logs.length })}
           </button>
           <button className={tab === 'restore' ? 'active' : ''} onClick={() => setTab('restore')}>
-            可復原（{restorableCount}）
+            {t('historyRestoreTab', { count: restorableCount })}
           </button>
         </div>
       </div>
@@ -169,26 +171,26 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
       {loading ? (
         <div className="empty-state">
           <Icon name="refresh" />
-          <strong>正在讀取紀錄…</strong>
+          <strong>{t('historyLoading')}</strong>
         </div>
       ) : tab === 'logs' ? (
         logs.length === 0 ? (
           <div className="empty-state">
             <Icon name="trash" />
-            <strong>尚無操作紀錄</strong>
-            <span>新增、移動、刪除與還原結果都會記錄在這裡</span>
+            <strong>{t('historyEmptyTitle')}</strong>
+            <span>{t('historyEmptyHint')}</span>
           </div>
         ) : (
           <div className="file-container">
             <table className="file-table history-table">
               <thead>
                 <tr>
-                  <th>時間</th>
-                  <th>操作</th>
-                  <th>來源路徑</th>
-                  <th>大小</th>
-                  <th>狀態</th>
-                  <th>動作</th>
+                  <th>{t('columnTime')}</th>
+                  <th>{t('actionColumn')}</th>
+                  <th>{t('columnSource')}</th>
+                  <th>{t('sortSize')}</th>
+                  <th>{t('columnStatus')}</th>
+                  <th>{t('columnActions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -203,12 +205,12 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                             <span>{formatDate(entry.timestamp)}</span>
                             {batch.length > 1 ? (
                               <button className="batch-toggle" onClick={() => toggleBatch(entry.batchId)}>
-                                {open ? '收合批次' : `批次 ${batch.length} 項`}
+                                {open ? t('historyCollapseBatch') : t('historyBatchCount', { count: batch.length })}
                               </button>
                             ) : null}
                           </div>
                         </td>
-                        <td>{ACTION_LABELS[entry.action]}</td>
+                        <td>{t(ACTION_LABEL_KEYS[entry.action])}</td>
                         <td>
                           <div
                             className="history-path"
@@ -225,26 +227,26 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                           <span
                             className={`badge ${entry.status === 'success' || entry.status === 'restored' ? 'green' : entry.status === 'skipped' ? 'gray' : 'red'}`}
                           >
-                            {STATUS_LABELS[entry.status]}
+                            {t(STATUS_LABEL_KEYS[entry.status])}
                           </span>
                         </td>
                         <td>
                           {entry.action === 'quarantine' && entry.status === 'success' ? (
                             Date.now() - entry.timestamp > retentionDays * DAY_MS ? (
-                              <span className="badge gray">已到期清除</span>
+                              <span className="badge gray">{t('historyExpired')}</span>
                             ) : (
                               <button
                                 className="btn small"
                                 disabled={busyId === entry.id}
                                 onClick={() => void runRestore(entry.id)}
                               >
-                                {busyId === entry.id ? '還原中…' : '還原'}
+                                {busyId === entry.id ? t('historyRestoring') : t('restore')}
                               </button>
                             )
                           ) : null}
                           {entry.action === 'trash' ? (
                             <button className="btn small" onClick={() => void openTrash(entry.devicePath)}>
-                              垃圾桶
+                              {t('trash')}
                             </button>
                           ) : null}
                         </td>
@@ -256,7 +258,7 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                               {batch.map((sibling) => (
                                 <div key={sibling.id}>
                                   <span>{formatDate(sibling.timestamp)}</span>
-                                  <span className="badge gray">{ACTION_LABELS[sibling.action]}</span>
+                                  <span className="badge gray">{t(ACTION_LABEL_KEYS[sibling.action])}</span>
                                   <span
                                     title={
                                       sibling.destination ? `${sibling.source} → ${sibling.destination}` : sibling.source
@@ -267,7 +269,7 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                                   <span
                                     className={`badge ${sibling.status === 'success' || sibling.status === 'restored' ? 'green' : sibling.status === 'skipped' ? 'gray' : 'red'}`}
                                   >
-                                    {STATUS_LABELS[sibling.status]}
+                                    {t(STATUS_LABEL_KEYS[sibling.status])}
                                   </span>
                                 </div>
                               ))}
@@ -285,23 +287,27 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
       ) : candidates.length === 0 ? (
         <div className="empty-state">
           <Icon name="refresh" />
-          <strong>目前沒有可復原的項目</strong>
-          <span>移至隔離區或移動成功後，會在這裡提供復原選項</span>
+          <strong>{t('historyRestoreEmptyTitle')}</strong>
+          <span>{t('historyRestoreEmptyHint')}</span>
         </div>
       ) : (
         <div className="restore-list">
           {candidates.map((candidate) => (
             <article className={`restore-card${candidate.available ? '' : ' unavailable'}`} key={candidate.id}>
               <span className={`badge ${candidate.action === 'quarantine' ? 'blue' : 'amber'}`}>
-                {candidate.action === 'quarantine' ? '隔離區' : '移動'}
+                {candidate.action === 'quarantine' ? t('quarantineLabel') : t('move')}
               </span>
               <div className="restore-main">
                 <strong title={candidate.source}>{humanPathName(candidate.source)}</strong>
                 <small title={candidate.source}>{candidate.source}</small>
                 {candidate.available ? (
-                  <small>可還原到原位置</small>
+                  <small>{t('historyRestorable')}</small>
                 ) : (
-                  <div className="restore-reasons">{candidate.reasons.join('、')}</div>
+                  <div className="restore-reasons">
+                    {candidate.reasons
+                      .map((reason) => translateReason(language, reason))
+                      .join(t('reasonsSeparator'))}
+                  </div>
                 )}
               </div>
               <div className="restore-meta">
@@ -314,14 +320,14 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                   disabled={!candidate.available || busyId === candidate.id}
                   onClick={() => void runRestore(candidate.id)}
                 >
-                  {busyId === candidate.id ? '還原中…' : '還原到原位置'}
+                  {busyId === candidate.id ? t('historyRestoring') : t('historyRestoreToOriginal')}
                 </button>
                 <button
                   className="btn small soft"
                   disabled={busyId === candidate.id}
                   onClick={() => void chooseAndRestore(candidate.id)}
                 >
-                  還原到新位置
+                  {t('historyRestoreToNew')}
                 </button>
               </div>
             </article>
@@ -334,10 +340,10 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
           <div className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="modal-heading">
               <div>
-                <strong>還原位置已有同名項目</strong>
-                <div className="compare-subtitle">請選擇要保留兩份，或先備份現有項目再還原。</div>
+                <strong>{t('historyConflictTitle')}</strong>
+                <div className="compare-subtitle">{t('historyConflictHint')}</div>
               </div>
-              <button className="icon-btn" onClick={() => setConflict(null)} aria-label="關閉">
+              <button className="icon-btn" onClick={() => setConflict(null)} aria-label={t('close')}>
                 <Icon name="x" className="sm" />
               </button>
             </div>
@@ -346,18 +352,16 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
             </div>
             <div className="modal-actions">
               <button className="btn" onClick={() => setConflict(null)}>
-                取消
+                {t('cancel')}
               </button>
               <button className="btn" onClick={() => void resolveConflict('replace')}>
-                取代並先備份
+                {t('historyConflictReplace')}
               </button>
               <button className="btn primary" onClick={() => void resolveConflict('rename')}>
-                改名保留兩份
+                {t('historyConflictRename')}
               </button>
             </div>
-            <p className="empty-hint">
-              改名會存成「名稱 (1)」；取代會先把現有項目移入隔離區（外接裝置則移至系統垃圾桶），失敗就中止，不會直接覆蓋。
-            </p>
+            <p className="empty-hint">{t('historyConflictDetail')}</p>
           </div>
         </div>
       ) : null}

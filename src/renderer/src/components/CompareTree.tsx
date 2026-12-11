@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from 'react'
 import type { DeviceInfo, FileEntry } from '../../../shared/types'
 import { compareSelectionState, type CompareSelectionEntry } from '../../../shared/compare-tree'
+import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
 interface TreeNodeProps {
@@ -16,6 +17,7 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const { t } = useI18n()
   const state = compareSelectionState(selection, path)
 
   const toggle = async () => {
@@ -39,7 +41,7 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
   return (
     <div>
       <div className={`tree-row${expanded ? ' expanded' : ''}`}>
-        <button className="tree-toggle" onClick={() => void toggle()} aria-label={expanded ? '收合' : '展開'}>
+        <button className="tree-toggle" onClick={() => void toggle()} aria-label={expanded ? t('collapse') : t('expand')}>
           <Icon name="chevron" className="sm" />
         </button>
         <input
@@ -51,7 +53,7 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
           }}
           disabled={disabled}
           onChange={() => onToggle({ path, isDirectory })}
-          aria-label={`選取 ${name}`}
+          aria-label={t('selectItem', { name })}
         />
         <button className="tree-label" onClick={() => void toggle()} title={path}>
           <Icon name={isDirectory ? 'folder' : 'file'} />
@@ -60,8 +62,8 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
       </div>
       {expanded ? (
         <div className="tree-children">
-          {loading ? <div className="tree-loading">載入中…</div> : null}
-          {!loading && children && children.length === 0 ? <div className="tree-empty">沒有項目</div> : null}
+          {loading ? <div className="tree-loading">{t('loading')}</div> : null}
+          {!loading && children && children.length === 0 ? <div className="tree-empty">{t('treeNoItems')}</div> : null}
           {(children ?? []).map((child) => (
             <TreeNode
               key={child.path}
@@ -96,6 +98,7 @@ export function CompareTree({
   onClear: () => void
   onAddCurrent?: () => void
 }): ReactElement {
+  const { t } = useI18n()
   return (
     <div className="tree-pane">
       <div className="tree-pane-head">
@@ -104,11 +107,11 @@ export function CompareTree({
         <span className="toolbar-spacer" />
         {onAddCurrent ? (
           <button className="btn small ghost" disabled={disabled} onClick={onAddCurrent}>
-            目前資料夾
+            {t('currentFolder')}
           </button>
         ) : null}
         <button className="btn small ghost" disabled={disabled || selection.length === 0} onClick={onClear}>
-          清除
+          {t('clear')}
         </button>
       </div>
       <div className="tree-pane-body">
