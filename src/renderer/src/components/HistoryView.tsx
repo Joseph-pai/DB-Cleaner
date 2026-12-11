@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react'
-import type { OperationLogEntry, RestoreCandidate } from '../../../shared/types'
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactElement } from 'react'
+import type { OperationLogEntry, RestoreCandidate, RestoreConflict } from '../../../shared/types'
 import { ACTION_LABELS, STATUS_LABELS } from '../../../shared/history'
 import { formatBytes, formatDate, humanPathName } from '../../../shared/format'
 import { Icon } from './Icon'
@@ -17,6 +17,12 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [retentionDays, setRetentionDays] = useState(30)
+  const [openBatches, setOpenBatches] = useState<string[]>([])
+  const [conflict, setConflict] = useState<{
+    id: string
+    destination: string
+    targetDirectory?: string
+  } | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -42,14 +48,26 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
     void load()
   }, [hidden, load])
 
-  const runRestore = async (id: string, targetDirectory?: string) => {
-    setBusyId(id)
+  const runRestore = async (id: string, targetDirectory?: string, policy?: RestoreConflict) => {
     setMessage('')
     setError('')
+    if (!policy) {
+      try {
+        const check = await window.api.checkRestoreConflict(id, targetDirectory)
+        if (check.exists) {
+          setConflict({ id, destination: check.destination, targetDirectory })
+          return
+        }
+      } catch (cause) {
+        setError((cause as Error).message)
+        return
+      }
+    }
+    setBusyId(id)
     try {
       const result = targetDirectory
-        ? await window.api.restoreOperationTo(id, targetDirectory)
-        : await window.api.restoreOperation(id)
+        ? await window.api.restoreOperationTo(id, targetDirectory, policy)
+        : await window.api.restoreOperation(id, policy)
       const destination = result.results[0]?.destination
       setMessage(destination ? `已還原到：${destination}` : '還原完成')
       await load()
@@ -58,6 +76,13 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
     } finally {
       setBusyId('')
     }
+  }
+
+  const resolveConflict = async (policy: RestoreConflict) => {
+    if (!conflict) return
+    const pending = conflict
+    setConflict(null)
+    await runRestore(pending.id, pending.targetDirectory, policy)
   }
 
   const chooseAndRestore = async (id: string) => {
@@ -88,6 +113,18 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
   }
 
   const restorableCount = candidates.filter((candidate) => candidate.available).length
+
+  const logsByBatch = useMemo(() => {
+    const map: Record<string, OperationLogEntry[]> = {}
+    for (const entry of logs) (map[entry.batchId] ??= []).push(entry)
+    return map
+  }, [logs])
+
+  const toggleBatch = (batchId: string) => {
+    setOpenBatches((current) =>
+      current.includes(batchId) ? current.filter((id) => id !== batchId) : [...current, batchId]
+    )
+  }
 
   return (
     <section className="view" hidden={hidden}>
@@ -155,45 +192,92 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
                 </tr>
               </thead>
               <tbody>
-                {logs.map((entry) => (
-                  <tr key={entry.id} className="file-row">
-                    <td>{formatDate(entry.timestamp)}</td>
-                    <td>{ACTION_LABELS[entry.action]}</td>
-                    <td>
-                      <div
-                        className="history-path"
-                        title={entry.destination ? `${entry.source}\n→ ${entry.destination}` : entry.source}
-                      >
-                        {entry.source}
-                        {entry.destination && entry.action !== 'quarantine' ? <small>→ {entry.destination}</small> : null}
-                      </div>
-                    </td>
-                    <td>{formatBytes(entry.size)}</td>
-                    <td>
-                      <span
-                        className={`badge ${entry.status === 'success' || entry.status === 'restored' ? 'green' : entry.status === 'skipped' ? 'gray' : 'red'}`}
-                      >
-                        {STATUS_LABELS[entry.status]}
-                      </span>
-                    </td>
-                    <td>
-                      {entry.action === 'quarantine' && entry.status === 'success' ? (
-                        Date.now() - entry.timestamp > retentionDays * DAY_MS ? (
-                          <span className="badge gray">已到期清除</span>
-                        ) : (
-                          <button className="btn small" disabled={busyId === entry.id} onClick={() => void runRestore(entry.id)}>
-                            {busyId === entry.id ? '還原中…' : '還原'}
-                          </button>
-                        )
+                {logs.map((entry) => {
+                  const batch = logsByBatch[entry.batchId] ?? []
+                  const open = openBatches.includes(entry.batchId)
+                  return (
+                    <Fragment key={entry.id}>
+                      <tr className="file-row">
+                        <td>
+                          <div className="history-time">
+                            <span>{formatDate(entry.timestamp)}</span>
+                            {batch.length > 1 ? (
+                              <button className="batch-toggle" onClick={() => toggleBatch(entry.batchId)}>
+                                {open ? '收合批次' : `批次 ${batch.length} 項`}
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>{ACTION_LABELS[entry.action]}</td>
+                        <td>
+                          <div
+                            className="history-path"
+                            title={entry.destination ? `${entry.source}\n→ ${entry.destination}` : entry.source}
+                          >
+                            {entry.source}
+                            {entry.destination && entry.action !== 'quarantine' ? (
+                              <small>→ {entry.destination}</small>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td>{formatBytes(entry.size)}</td>
+                        <td>
+                          <span
+                            className={`badge ${entry.status === 'success' || entry.status === 'restored' ? 'green' : entry.status === 'skipped' ? 'gray' : 'red'}`}
+                          >
+                            {STATUS_LABELS[entry.status]}
+                          </span>
+                        </td>
+                        <td>
+                          {entry.action === 'quarantine' && entry.status === 'success' ? (
+                            Date.now() - entry.timestamp > retentionDays * DAY_MS ? (
+                              <span className="badge gray">已到期清除</span>
+                            ) : (
+                              <button
+                                className="btn small"
+                                disabled={busyId === entry.id}
+                                onClick={() => void runRestore(entry.id)}
+                              >
+                                {busyId === entry.id ? '還原中…' : '還原'}
+                              </button>
+                            )
+                          ) : null}
+                          {entry.action === 'trash' ? (
+                            <button className="btn small" onClick={() => void openTrash(entry.devicePath)}>
+                              垃圾桶
+                            </button>
+                          ) : null}
+                        </td>
+                      </tr>
+                      {open ? (
+                        <tr className="batch-detail">
+                          <td colSpan={6}>
+                            <div className="batch-detail-list">
+                              {batch.map((sibling) => (
+                                <div key={sibling.id}>
+                                  <span>{formatDate(sibling.timestamp)}</span>
+                                  <span className="badge gray">{ACTION_LABELS[sibling.action]}</span>
+                                  <span
+                                    title={
+                                      sibling.destination ? `${sibling.source} → ${sibling.destination}` : sibling.source
+                                    }
+                                  >
+                                    {sibling.source}
+                                  </span>
+                                  <span
+                                    className={`badge ${sibling.status === 'success' || sibling.status === 'restored' ? 'green' : sibling.status === 'skipped' ? 'gray' : 'red'}`}
+                                  >
+                                    {STATUS_LABELS[sibling.status]}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
                       ) : null}
-                      {entry.action === 'trash' ? (
-                        <button className="btn small" onClick={() => void openTrash(entry.devicePath)}>
-                          垃圾桶
-                        </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
+                    </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -244,6 +328,39 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
           ))}
         </div>
       )}
+
+      {conflict ? (
+        <div className="modal-backdrop" onClick={() => setConflict(null)}>
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-heading">
+              <div>
+                <strong>還原位置已有同名項目</strong>
+                <div className="compare-subtitle">請選擇要保留兩份，或先備份現有項目再還原。</div>
+              </div>
+              <button className="icon-btn" onClick={() => setConflict(null)} aria-label="關閉">
+                <Icon name="x" className="sm" />
+              </button>
+            </div>
+            <div className="conflict-path" title={conflict.destination}>
+              {conflict.destination}
+            </div>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setConflict(null)}>
+                取消
+              </button>
+              <button className="btn" onClick={() => void resolveConflict('replace')}>
+                取代並先備份
+              </button>
+              <button className="btn primary" onClick={() => void resolveConflict('rename')}>
+                改名保留兩份
+              </button>
+            </div>
+            <p className="empty-hint">
+              改名會存成「名稱 (1)」；取代會先把現有項目移入隔離區（外接裝置則移至系統垃圾桶），失敗就中止，不會直接覆蓋。
+            </p>
+          </div>
+        </div>
+      ) : null}
     </section>
   )
 }

@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { lstat, readdir, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
   CompareRequest,
@@ -13,6 +13,8 @@ import type {
   OperationItemResult,
   OperationLogEntry,
   ReadDirResult,
+  RestoreConflict,
+  RestoreConflictCheck,
   ScanRequest,
   SkippedItem
 } from '../shared/types'
@@ -28,7 +30,6 @@ import {
   pathExists,
   quarantineItem,
   renameItem,
-  restoreQuarantined,
   transferItem,
   uniqueDestination
 } from './file-operations'
@@ -38,6 +39,7 @@ import { loadSettings, updateSettings } from './settings'
 import type { AppSettings } from '../shared/settings'
 import { buildRestoreCandidates } from './restore-center'
 import { buildHistoryCsv, restorableEntry } from '../shared/history'
+import { restoreConflictAction } from '../shared/restore'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
@@ -168,33 +170,41 @@ async function backupDestination(
   return backupPath
 }
 
-/** 還原一筆紀錄：隔離項目回原位置、移動項目反向移回，也可指定還原到新資料夾 */
-async function restoreLogEntry(entry: OperationLogEntry, targetDirectory?: string): Promise<OperationBatchResult> {
+/** 還原一筆紀錄：隔離項目回原位置、移動項目反向移回，可指定新資料夾與同名處理方式 */
+async function restoreLogEntry(
+  entry: OperationLogEntry,
+  targetDirectory?: string,
+  conflict: RestoreConflict = 'rename'
+): Promise<OperationBatchResult> {
   const target = restorableEntry(entry)
   if (!target) throw new Error('此項目不可還原或已還原')
   const desired = targetDirectory ? join(targetDirectory, basename(entry.source)) : entry.source
   if (targetDirectory) await ensureMutable(targetDirectory)
   await ensureMutable(desired)
 
-  let destination: string
   if (target.action === 'quarantine') {
     if (!isPathWithin(quarantineRoot(), target.currentPath)) throw new Error('隔離區路徑無效')
     if (!(await pathExists(target.currentPath))) throw new Error('隔離區項目已不存在')
-    destination = await restoreQuarantined(target.currentPath, desired)
   } else {
     if (!(await pathExists(target.currentPath))) throw new Error('移動後的項目已不存在')
     await ensureAuthorized(target.currentPath)
-    const info = await lstat(target.currentPath)
-    destination = (await pathExists(desired))
-      ? await uniqueDestination(desired, info.isDirectory())
-      : desired
-    await transferItem(target.currentPath, destination)
   }
 
-  await updateOperationLog(entry.id, { status: 'restored', restoredTo: destination })
   const batchId = randomUUID()
+  const info = await lstat(target.currentPath)
+  const action = restoreConflictAction(await pathExists(desired), conflict)
+  const backupLogs: OperationLogEntry[] = []
+  let destination = desired
+  if (action === 'unique') destination = await uniqueDestination(desired, info.isDirectory())
+  if (action === 'backup') await backupDestination(destination, batchId, backupLogs)
+
+  await mkdir(dirname(destination), { recursive: true })
+  await transferItem(target.currentPath, destination)
+
+  await updateOperationLog(entry.id, { status: 'restored', restoredTo: destination })
   const result: OperationItemResult = { source: entry.source, destination, status: 'success' }
   await appendOperationLogs([
+    ...backupLogs,
     makeLog(batchId, 'restore', entry.source, result, {
       quarantinePath: target.action === 'quarantine' ? target.currentPath : entry.quarantinePath,
       size: entry.size,
@@ -202,6 +212,27 @@ async function restoreLogEntry(entry: OperationLogEntry, targetDirectory?: strin
     })
   ]).catch(() => undefined)
   return { batchId, action: 'restore' as const, results: [result] }
+}
+
+/** 還原前檢查目的地是否已有同名項目，讓使用者決定改名或先備份取代 */
+async function checkRestoreConflict(
+  entry: OperationLogEntry,
+  targetDirectory?: string
+): Promise<RestoreConflictCheck> {
+  const target = restorableEntry(entry)
+  if (!target) throw new Error('此項目不可還原或已還原')
+  const desired = targetDirectory ? join(targetDirectory, basename(entry.source)) : entry.source
+  let isDirectory: boolean
+  try {
+    isDirectory = (await lstat(target.currentPath)).isDirectory()
+  } catch {
+    isDirectory = false
+  }
+  return { destination: desired, exists: await pathExists(desired), isDirectory }
+}
+
+function parseRestoreConflict(value: unknown): RestoreConflict {
+  return value === 'replace' ? 'replace' : 'rename'
 }
 
 async function findLogEntry(id: unknown): Promise<OperationLogEntry> {
@@ -468,11 +499,18 @@ export function registerIpc(): void {
     })
   })
 
-  ipcMain.handle('history:restore', async (_event, id: unknown) => restoreLogEntry(await findLogEntry(id)))
+  ipcMain.handle('history:restore-check', async (_event, id: unknown, directory: unknown) => {
+    const targetDirectory = typeof directory === 'string' && directory.length > 0 ? directory : undefined
+    return checkRestoreConflict(await findLogEntry(id), targetDirectory)
+  })
 
-  ipcMain.handle('history:restore-to', async (_event, id: unknown, directory: unknown) => {
+  ipcMain.handle('history:restore', async (_event, id: unknown, conflict: unknown) =>
+    restoreLogEntry(await findLogEntry(id), undefined, parseRestoreConflict(conflict))
+  )
+
+  ipcMain.handle('history:restore-to', async (_event, id: unknown, directory: unknown, conflict: unknown) => {
     if (typeof directory !== 'string' || directory.length === 0) throw new Error('請選擇還原的目的地資料夾')
-    return restoreLogEntry(await findLogEntry(id), await ensureMutable(directory))
+    return restoreLogEntry(await findLogEntry(id), await ensureMutable(directory), parseRestoreConflict(conflict))
   })
 
   ipcMain.handle('history:export', async (event) => {

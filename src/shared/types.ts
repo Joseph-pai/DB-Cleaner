@@ -122,6 +122,15 @@ export interface OperationLogEntry {
 
 export type RestoreAction = 'quarantine' | 'move'
 
+/** 還原時目的地已有同名項目的處理方式 */
+export type RestoreConflict = 'rename' | 'replace'
+
+export interface RestoreConflictCheck {
+  destination: string
+  exists: boolean
+  isDirectory: boolean
+}
+
 export interface RestoreCandidate {
   id: string
   action: RestoreAction

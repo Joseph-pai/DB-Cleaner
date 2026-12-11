@@ -15,6 +15,8 @@ import type {
   OperationLogEntry,
   ReadDirResult,
   RestoreCandidate,
+  RestoreConflict,
+  RestoreConflictCheck,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -60,9 +62,12 @@ const api = {
     ipcRenderer.invoke('fs:delete', request) as Promise<OperationBatchResult>,
   listOperationLogs: () => ipcRenderer.invoke('history:list') as Promise<OperationLogEntry[]>,
   listRestorable: () => ipcRenderer.invoke('history:availability') as Promise<RestoreCandidate[]>,
-  restoreOperation: (id: string) => ipcRenderer.invoke('history:restore', id) as Promise<OperationBatchResult>,
-  restoreOperationTo: (id: string, directory: string) =>
-    ipcRenderer.invoke('history:restore-to', id, directory) as Promise<OperationBatchResult>,
+  checkRestoreConflict: (id: string, directory?: string) =>
+    ipcRenderer.invoke('history:restore-check', id, directory) as Promise<RestoreConflictCheck>,
+  restoreOperation: (id: string, conflict?: RestoreConflict) =>
+    ipcRenderer.invoke('history:restore', id, conflict) as Promise<OperationBatchResult>,
+  restoreOperationTo: (id: string, directory: string, conflict?: RestoreConflict) =>
+    ipcRenderer.invoke('history:restore-to', id, directory, conflict) as Promise<OperationBatchResult>,
   exportHistory: () => ipcRenderer.invoke('history:export') as Promise<string | null>,
   openSystemTrash: (devicePath?: string) => ipcRenderer.invoke('history:open-trash', devicePath) as Promise<string>,
   startScan: (request: ScanRequest) => ipcRenderer.invoke('scan:start', request) as Promise<string>,

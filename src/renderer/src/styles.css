@@ -289,6 +289,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .history-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-path small { display: block; color: #98a1b1; overflow: hidden; text-overflow: ellipsis; }
 .history-tabs { padding: 0 22px 12px; }
+.history-time { display: flex; align-items: center; gap: 7px; }
+.batch-toggle { padding: 0; border: 0; background: transparent; color: var(--blue); font-size: 11px; cursor: pointer; white-space: nowrap; }
+.batch-toggle:hover { text-decoration: underline; }
+.batch-detail td { background: #fafbfd; padding: 4px 12px 8px; }
+.batch-detail-list { display: flex; flex-direction: column; gap: 5px; }
+.batch-detail-list > div { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; }
+.batch-detail-list > div > span:nth-child(3) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conflict-path { margin: 12px 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: #f8f9fc; color: #465166; font-size: 12px; word-break: break-all; }
 .restore-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 22px 20px; display: flex; flex-direction: column; gap: 9px; }
 .restore-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
 .restore-card.unavailable { background: #fafbfc; }

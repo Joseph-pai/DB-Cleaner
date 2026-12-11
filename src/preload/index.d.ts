@@ -14,6 +14,8 @@ import type {
   OperationLogEntry,
   ReadDirResult,
   RestoreCandidate,
+  RestoreConflict,
+  RestoreConflictCheck,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -38,8 +40,9 @@ export interface DbCleanerApi {
   deleteItems: (request: DeleteRequest) => Promise<OperationBatchResult>
   listOperationLogs: () => Promise<OperationLogEntry[]>
   listRestorable: () => Promise<RestoreCandidate[]>
-  restoreOperation: (id: string) => Promise<OperationBatchResult>
-  restoreOperationTo: (id: string, directory: string) => Promise<OperationBatchResult>
+  checkRestoreConflict: (id: string, directory?: string) => Promise<RestoreConflictCheck>
+  restoreOperation: (id: string, conflict?: RestoreConflict) => Promise<OperationBatchResult>
+  restoreOperationTo: (id: string, directory: string, conflict?: RestoreConflict) => Promise<OperationBatchResult>
   exportHistory: () => Promise<string | null>
   openSystemTrash: (devicePath?: string) => Promise<string>
   startScan: (request: ScanRequest) => Promise<string>
