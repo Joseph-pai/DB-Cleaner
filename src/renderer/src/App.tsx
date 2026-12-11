@@ -748,6 +748,7 @@ export default function App(): ReactElement {
   const selection = useAppStore((state) => state.selection)
   const activeEntry = useAppStore((state) => state.activeEntry)
   const showHidden = useAppStore((state) => state.showHidden)
+  const showSystemFiles = useAppStore((state) => state.showSystemFiles)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const autoplayAudio = useAppStore((state) => state.settings.autoplayAudio)
   const { t } = useI18n()
@@ -760,6 +761,7 @@ export default function App(): ReactElement {
     setSort,
     toggleOrder,
     setShowHidden,
+    setShowSystemFiles,
     setKindFilter,
     requestDuplicateSearch
   } = useAppStore.getState()
@@ -1103,6 +1105,9 @@ export default function App(): ReactElement {
               </button>
               <button className="btn" onClick={() => setShowHidden(!showHidden)}>
                 {showHidden ? t('hideHidden') : t('showHidden')}
+              </button>
+              <button className="btn" onClick={() => setShowSystemFiles(!showSystemFiles)}>
+                {showSystemFiles ? t('hideSystemFiles') : t('showSystemFiles')}
               </button>
               <select
                 className="compact-select"

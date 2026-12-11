@@ -4,6 +4,7 @@ import { DEFAULT_EXCLUSIONS } from '../../shared/exclusions'
 import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/settings'
 import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
+import { isSystemFile } from '../../shared/system-file'
 import { translate } from '../../shared/i18n'
 
 export interface ScanState {
@@ -34,6 +35,7 @@ interface AppState {
   activeEntry: FileEntry | null
   selection: string[]
   showHidden: boolean
+  showSystemFiles: boolean
   kindFilter: FileKind | 'all'
   folderSizes: Record<string, number>
   scan: ScanState
@@ -56,6 +58,7 @@ interface AppState {
   setSelection: (paths: string[]) => void
   selectAllVisible: () => void
   setShowHidden: (visible: boolean) => void
+  setShowSystemFiles: (visible: boolean) => void
   setKindFilter: (kind: FileKind | 'all') => void
   startScan: (path?: string) => Promise<void>
   cancelScan: () => Promise<void>
@@ -89,6 +92,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeEntry: null,
   selection: [],
   showHidden: true,
+  showSystemFiles: false,
   kindFilter: 'all',
   folderSizes: {},
   scan: { status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null },
@@ -141,7 +145,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null })
     try {
       const result = await window.api.readDir(path, get().showHidden)
-      set({ entries: result.entries, skippedCount: result.skipped.length, loadingDir: false })
+      const entries = get().showSystemFiles
+        ? result.entries
+        : result.entries.filter((entry) => !isSystemFile(entry.name))
+      set({ entries, skippedCount: result.skipped.length, loadingDir: false })
     } catch (error) {
       set({ entries: [], loadingDir: false, dirError: (error as Error).message })
     }
@@ -161,7 +168,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (get().children[path]) return
     set((state) => ({ loadingChildren: [...state.loadingChildren, path] }))
     try {
-      const directories = await loadDirectoryChildren(path, get().showHidden)
+      const directories = (await loadDirectoryChildren(path, get().showHidden)).filter(
+        (entry) => get().showSystemFiles || !isSystemFile(entry.name)
+      )
       set((state) => ({ children: { ...state.children, [path]: directories } }))
     } catch {
       set((state) => ({ children: { ...state.children, [path]: [] } }))
@@ -209,7 +218,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setShowHidden(visible) {
-    set({ showHidden: visible, children: {}, expanded: {}, selection: [] })
+    // 顯示範圍改變後，先前的掃描統計與資料夾容量已不適用
+    set((state) => ({
+      showHidden: visible,
+      children: {},
+      expanded: {},
+      selection: [],
+      folderSizes: {},
+      scan: { ...state.scan, status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null }
+    }))
+    void get().reloadDir()
+  },
+
+  setShowSystemFiles(visible) {
+    set((state) => ({
+      showSystemFiles: visible,
+      children: {},
+      expanded: {},
+      selection: [],
+      folderSizes: {},
+      scan: { ...state.scan, status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null }
+    }))
     void get().reloadDir()
   },
 
@@ -241,7 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       const jobId = await window.api.startScan({
         roots: [root],
         exclusions: get().settings.useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
-        includeHidden: false
+        includeHidden: get().showHidden
       })
       set((state) => ({ scan: { ...state.scan, jobId } }))
     } catch (error) {

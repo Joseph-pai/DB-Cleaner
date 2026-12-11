@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useState, type ReactElement } from 'react'
 import type { DeviceInfo, FileEntry } from '../../../shared/types'
 import { compareSelectionState, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import { useI18n } from '../i18n'
@@ -9,16 +9,30 @@ interface TreeNodeProps {
   name: string
   isDirectory: boolean
   selection: CompareSelectionEntry[]
+  includeHidden: boolean
   disabled: boolean
   onToggle: (node: CompareSelectionEntry) => void
 }
 
-function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: TreeNodeProps): ReactElement {
+function TreeNode({
+  path,
+  name,
+  isDirectory,
+  selection,
+  includeHidden,
+  disabled,
+  onToggle
+}: TreeNodeProps): ReactElement {
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const { t } = useI18n()
   const state = compareSelectionState(selection, path)
+
+  // 隱藏檔設定改變後，已載入的子項目需要重新取得
+  useEffect(() => {
+    setChildren(null)
+  }, [includeHidden])
 
   const toggle = async () => {
     if (expanded) {
@@ -29,8 +43,8 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
     if (children) return
     setLoading(true)
     try {
-      const result = await window.api.readDir(path, false)
-      setChildren(result.entries.filter((entry) => !entry.name.startsWith('.')))
+      const result = await window.api.readDir(path, includeHidden)
+      setChildren(includeHidden ? result.entries : result.entries.filter((entry) => !entry.name.startsWith('.')))
     } catch {
       setChildren([])
     } finally {
@@ -71,6 +85,7 @@ function TreeNode({ path, name, isDirectory, selection, disabled, onToggle }: Tr
               name={child.name}
               isDirectory={child.isDirectory}
               selection={selection}
+              includeHidden={includeHidden}
               disabled={disabled}
               onToggle={onToggle}
             />
@@ -85,6 +100,7 @@ export function CompareTree({
   title,
   devices,
   selection,
+  includeHidden,
   disabled,
   onToggle,
   onClear,
@@ -93,6 +109,7 @@ export function CompareTree({
   title: string
   devices: DeviceInfo[]
   selection: CompareSelectionEntry[]
+  includeHidden: boolean
   disabled: boolean
   onToggle: (node: CompareSelectionEntry) => void
   onClear: () => void
@@ -122,6 +139,7 @@ export function CompareTree({
             name={device.name}
             isDirectory
             selection={selection}
+            includeHidden={includeHidden}
             disabled={disabled}
             onToggle={onToggle}
           />

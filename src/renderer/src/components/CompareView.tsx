@@ -457,6 +457,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             title={t('compareSourcePane')}
             devices={devices}
             selection={sourceSelection}
+            includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
               setSourceSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
@@ -472,6 +473,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             title={t('compareTargetPane')}
             devices={devices}
             selection={targetSelection}
+            includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
               setTargetSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
