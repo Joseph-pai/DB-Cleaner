@@ -36,7 +36,7 @@ export function parseMediaUrl(value: string, secret: Buffer): MediaAsset {
   if (
     typeof asset.path !== 'string' ||
     !asset.path ||
-    !['audio', 'image', 'thumbnail'].includes(asset.kind ?? '') ||
+    !['audio', 'image', 'thumbnail', 'video'].includes(asset.kind ?? '') ||
     typeof asset.size !== 'number' ||
     !Number.isSafeInteger(asset.size) ||
     (asset.size ?? -1) < 0 ||

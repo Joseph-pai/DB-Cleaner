@@ -7,10 +7,12 @@ import { Readable } from 'node:stream'
 import {
   isSupportedAudio,
   isSupportedImage,
+  isSupportedVideo,
   isThumbnailSize,
   mediaMimeType,
   resolveByteRange,
   unsupportedAudioMessage,
+  unsupportedVideoMessage,
   type MediaSourceRequest,
   type MediaSource
 } from '../shared/media'
@@ -51,7 +53,10 @@ async function validateAsset(asset: MediaAsset): Promise<string> {
   if (info.size !== asset.size || info.mtimeMs !== asset.mtime) throw new Error('檔案已變更，請重新整理')
   const extension = fileExtension(resolved)
   if (asset.kind === 'audio' && !isSupportedAudio(extension)) throw new Error('不支援的音訊格式')
-  if (asset.kind !== 'audio' && !isSupportedImage(extension)) throw new Error('不支援的圖片格式')
+  if (asset.kind === 'video' && !isSupportedVideo(extension)) throw new Error('不支援的影片格式')
+  if (asset.kind !== 'audio' && asset.kind !== 'video' && !isSupportedImage(extension)) {
+    throw new Error('不支援的圖片格式')
+  }
   return resolved
 }
 
@@ -165,7 +170,11 @@ export async function handleMediaRequest(request: Request): Promise<Response> {
 }
 
 export async function prepareMediaSource(request: MediaSourceRequest): Promise<MediaSource> {
-  if (!request || typeof request.path !== 'string' || !['audio', 'image', 'thumbnail'].includes(request.kind)) {
+  if (
+    !request ||
+    typeof request.path !== 'string' ||
+    !['audio', 'image', 'thumbnail', 'video'].includes(request.kind)
+  ) {
     throw new Error('無效的媒體參數')
   }
   if (request.kind === 'thumbnail' && !isThumbnailSize(request.size)) throw new Error('無效的縮圖尺寸')
@@ -178,6 +187,10 @@ export async function prepareMediaSource(request: MediaSourceRequest): Promise<M
     const unsupported = unsupportedAudioMessage(extension)
     if (unsupported) throw new Error(unsupported)
     if (!isSupportedAudio(extension)) throw new Error(`不支援 ${extension.toUpperCase() || '此'} 音訊格式`)
+  } else if (request.kind === 'video') {
+    const unsupported = unsupportedVideoMessage(extension)
+    if (unsupported) throw new Error(unsupported)
+    if (!isSupportedVideo(extension)) throw new Error(`不支援 ${extension.toUpperCase() || '此'} 影片格式`)
   } else if (!isSupportedImage(extension)) {
     throw new Error(`不支援 ${extension.toUpperCase() || '此'} 圖片格式`)
   }

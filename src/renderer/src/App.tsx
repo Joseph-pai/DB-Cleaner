@@ -15,6 +15,7 @@ import {
   isAudioCandidate,
   isSupportedAudio,
   isSupportedImage,
+  isVideoCandidate,
   previewSupport,
   THUMBNAIL_SIZES,
   unsupportedAudioMessage,
@@ -30,6 +31,7 @@ import { CompareView } from './components/CompareView'
 import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
 import { SettingsModal } from './components/SettingsModal'
 import { Thumbnail } from './components/Thumbnail'
+import { VideoPreview } from './components/VideoPreview'
 import { AudioPlayer } from './components/AudioPlayer'
 
 interface LayoutState {
@@ -482,6 +484,8 @@ function Inspector({
             </div>
             {isSupportedImage(activeEntry.ext) && !activeEntry.isDirectory ? (
               <Thumbnail entry={activeEntry} size={256} eager className="inspect-thumbnail" />
+            ) : isVideoCandidate(activeEntry.ext) && !activeEntry.isDirectory ? (
+              <VideoPreview entry={activeEntry} />
             ) : (
               <div className="preview-box">
                 <Icon name={activeEntry.isDirectory ? 'folder' : icon?.name ?? 'file'} className="lg" />

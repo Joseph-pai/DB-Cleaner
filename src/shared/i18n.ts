@@ -157,6 +157,8 @@ const zhTW = {
   // 音訊格式
   unsupportedAudioFormat: '不支援 {ext} 音訊格式',
   audioUnsupportedHint: '不支援 {ext} 音訊格式；支援 MP3、M4A、AAC、WAV、FLAC、OGG 與 OPUS。',
+  videoUnsupportedHint: '不支援 {ext} 影片格式；支援 MP4、M4V、MOV 與 WEBM。',
+  videoLoadFailed: '影片載入失敗，可能格式不受支援或檔案已損毀。',
 
   // 關於
   aboutBody: '本工具用於整理本機與外接裝置的檔案，並以內容雜湊安全地找出重複項目。',
@@ -502,6 +504,8 @@ const zhCN: Record<TranslationKey, string> = {
 
   unsupportedAudioFormat: '不支持 {ext} 音频格式',
   audioUnsupportedHint: '不支持 {ext} 音频格式；支持 MP3、M4A、AAC、WAV、FLAC、OGG 与 OPUS。',
+  videoUnsupportedHint: '不支持 {ext} 视频格式；支持 MP4、M4V、MOV 与 WEBM。',
+  videoLoadFailed: '视频加载失败，可能格式不受支持或文件已损坏。',
 
   aboutBody: '本工具用于整理本机与外接设备的文件，并以内容哈希安全地找出重复项目。',
   aboutFeatures:
@@ -838,6 +842,8 @@ const en: Record<TranslationKey, string> = {
   unsupportedAudioFormat: 'Unsupported audio format: {ext}',
   audioUnsupportedHint:
     'Unsupported audio format: {ext}. Supported formats are MP3, M4A, AAC, WAV, FLAC, OGG and OPUS.',
+  videoUnsupportedHint: 'Unsupported video format: {ext}. Supported formats are MP4, M4V, MOV and WEBM.',
+  videoLoadFailed: 'Failed to load the video. The format may be unsupported or the file is damaged.',
 
   aboutBody: 'This tool organizes files on local and external storage, and finds duplicates safely by comparing content hashes.',
   aboutFeatures:

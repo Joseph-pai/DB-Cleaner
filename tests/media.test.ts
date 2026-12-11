@@ -4,11 +4,14 @@ import {
   isAudioCandidate,
   isSupportedAudio,
   isSupportedImage,
+  isSupportedVideo,
   isThumbnailSize,
+  isVideoCandidate,
   mediaMimeType,
   resolveByteRange,
   THUMBNAIL_SIZES,
-  unsupportedAudioMessage
+  unsupportedAudioMessage,
+  unsupportedVideoMessage
 } from '../src/shared/media'
 
 describe('媒體格式白名單', () => {
@@ -34,10 +37,25 @@ describe('媒體格式白名單', () => {
     expect(isAudioCandidate('txt')).toBe(false)
   })
 
+  it('辨識可播放與明確不支援的影片', () => {
+    for (const extension of ['mp4', 'm4v', 'mov', 'webm']) {
+      expect(isSupportedVideo(extension)).toBe(true)
+      expect(isVideoCandidate(extension)).toBe(true)
+    }
+    expect(isSupportedVideo('.MP4')).toBe(true)
+    expect(isVideoCandidate('mkv')).toBe(true)
+    expect(isSupportedVideo('mkv')).toBe(false)
+    expect(unsupportedVideoMessage('avi')).toContain('不支援 AVI')
+    expect(unsupportedVideoMessage('mp4')).toBeNull()
+    expect(isVideoCandidate('txt')).toBe(false)
+  })
+
   it('提供正確 MIME 與四段縮圖尺寸', () => {
     expect(mediaMimeType('mp3')).toBe('audio/mpeg')
     expect(mediaMimeType('.M4A')).toBe('audio/mp4')
     expect(mediaMimeType('jpg')).toBe('image/jpeg')
+    expect(mediaMimeType('MP4')).toBe('video/mp4')
+    expect(mediaMimeType('mov')).toBe('video/quicktime')
     expect(mediaMimeType('unknown')).toBe('application/octet-stream')
     expect(THUMBNAIL_SIZES).toEqual([96, 128, 192, 256])
     expect(isThumbnailSize(128)).toBe(true)
