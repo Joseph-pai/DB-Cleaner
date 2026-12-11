@@ -91,7 +91,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadingChildren: [],
   activeEntry: null,
   selection: [],
-  showHidden: true,
+  showHidden: false,
   showSystemFiles: false,
   kindFilter: 'all',
   folderSizes: {},
