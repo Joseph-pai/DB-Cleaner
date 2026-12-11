@@ -38,6 +38,8 @@ const api = {
   mediaSource: (request: MediaSourceRequest) => ipcRenderer.invoke('media:source', request) as Promise<MediaSource>,
   setMediaPlayback: (active: boolean) => ipcRenderer.invoke('media:playback', active) as Promise<void>,
   chooseDirectory: () => ipcRenderer.invoke('dialog:choose-directory') as Promise<string | null>,
+  measurePaths: (paths: string[]) =>
+    ipcRenderer.invoke('fs:measure', paths) as Promise<Record<string, { files: number; bytes: number }>>,
   createFolder: (parent: string, name: string) =>
     ipcRenderer.invoke('fs:create-folder', parent, name) as Promise<OperationBatchResult>,
   moveItems: (request: MoveRequest) => ipcRenderer.invoke('fs:move', request) as Promise<OperationBatchResult>,

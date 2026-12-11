@@ -435,7 +435,79 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         processed += 1
         report(folder.path)
       }
+      const measureIgnored = async (folderPath: string): Promise<{ files: number; bytes: number }> => {
+        let files = 0
+        let bytes = 0
+        const measureAll = async (directory: string): Promise<void> => {
+          let dirents
+          try {
+            dirents = await readdir(directory, { withFileTypes: true })
+          } catch {
+            return
+          }
+          for (const dirent of dirents) {
+            const path = join(directory, dirent.name)
+            if (dirent.isSymbolicLink()) {
+              files += 1
+              continue
+            }
+            if (dirent.isDirectory()) {
+              await measureAll(path)
+              continue
+            }
+            if (!dirent.isFile()) continue
+            const info = await stat(path).catch(() => null)
+            files += 1
+            bytes += info?.size ?? 0
+          }
+        }
+        const walk = async (directory: string): Promise<void> => {
+          let dirents
+          try {
+            dirents = await readdir(directory, { withFileTypes: true })
+          } catch {
+            return
+          }
+          for (const dirent of dirents) {
+            const path = join(directory, dirent.name)
+            const hidden = !includeHidden && dirent.name.startsWith('.')
+            const excluded = isExcluded(dirent.name, exclusions)
+            if (dirent.isSymbolicLink()) {
+              files += 1
+              continue
+            }
+            if (dirent.isDirectory()) {
+              if (hidden || excluded) await measureAll(path)
+              else await walk(path)
+              continue
+            }
+            if (!dirent.isFile()) continue
+            if (hidden || excluded) {
+              const info = await stat(path).catch(() => null)
+              files += 1
+              bytes += info?.size ?? 0
+              continue
+            }
+            const info = await stat(path).catch(() => null)
+            if (info && info.size === 0) files += 1
+          }
+        }
+        await walk(folderPath)
+        return { files, bytes }
+      }
+
       for (const matches of folderGroups.values()) {
+        for (const item of matches.items) {
+          checkCancel()
+          try {
+            const ignored = await measureIgnored(item.path)
+            item.ignoredFiles = ignored.files
+            item.ignoredBytes = ignored.bytes
+          } catch {
+            item.ignoredFiles = 0
+            item.ignoredBytes = 0
+          }
+        }
         addGroup(groups, 'folder', matches.hash, matches.items)
       }
     }

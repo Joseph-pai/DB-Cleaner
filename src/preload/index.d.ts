@@ -23,6 +23,7 @@ export interface DbCleanerApi {
   mediaSource: (request: MediaSourceRequest) => Promise<MediaSource>
   setMediaPlayback: (active: boolean) => Promise<void>
   chooseDirectory: () => Promise<string | null>
+  measurePaths: (paths: string[]) => Promise<Record<string, { files: number; bytes: number }>>
   createFolder: (parent: string, name: string) => Promise<OperationBatchResult>
   moveItems: (request: MoveRequest) => Promise<OperationBatchResult>
   deleteItems: (request: DeleteRequest) => Promise<OperationBatchResult>

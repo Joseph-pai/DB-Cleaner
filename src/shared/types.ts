@@ -160,6 +160,10 @@ export interface CompareItem {
   mtime: number
   isDirectory: boolean
   members: CompareMember[]
+  /** 未納入比對但刪除時會一併移除的檔案數（資料夾） */
+  ignoredFiles?: number
+  /** 未納入比對但刪除時會一併移除的容量（資料夾） */
+  ignoredBytes?: number
 }
 
 export interface CompareGroup {

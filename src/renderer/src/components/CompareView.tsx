@@ -117,7 +117,12 @@ function GroupCard({
                 <span className={isKeep ? 'badge green' : 'badge gray'}>{isKeep ? '主要保留' : '設為保留'}</span>
                 <div className="compare-path" title={item.path}>
                   <strong>{item.path}</strong>
-                  <small>{formatDate(item.mtime)}・{formatBytes(item.size)}</small>
+                  <small>
+                    {formatDate(item.mtime)}・{formatBytes(item.size)}
+                    {item.isDirectory && (item.ignoredFiles ?? 0) > 0
+                      ? `・另有 ${item.ignoredFiles} 個未納入比對項目（${formatBytes(item.ignoredBytes ?? 0)}）`
+                      : ''}
+                  </small>
                 </div>
                 <label className="clean-check">
                   <input
@@ -250,10 +255,16 @@ export function CompareView(): ReactElement {
 
   const openOperation = (type: 'move' | 'delete') => {
     if (!validation.valid) return
+    const ignored = Object.fromEntries(
+      validation.selectedItems
+        .filter((item) => item.isDirectory && (item.ignoredFiles ?? 0) > 0)
+        .map((item) => [item.path, { files: item.ignoredFiles ?? 0, bytes: item.ignoredBytes ?? 0 }])
+    )
     setOperation({
       type,
       entries: validation.selectedItems.map(toFileEntry),
-      guard: buildOperationGuard(groups, keeps, selected)
+      guard: buildOperationGuard(groups, keeps, selected),
+      ignored
     })
   }
 

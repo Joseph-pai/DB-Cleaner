@@ -36,19 +36,19 @@ export async function uniqueDestination(target: string, isDirectory: boolean): P
   throw new Error(`無法產生可用檔名：${target}`)
 }
 
-interface TreeStats {
+export interface TreeStats {
   files: number
   bytes: number
 }
 
-async function treeStats(target: string): Promise<TreeStats> {
+export async function measureTree(target: string): Promise<TreeStats> {
   const info = await lstat(target)
   if (!info.isDirectory()) return { files: 1, bytes: info.isFile() ? info.size : 0 }
   const { readdir } = await import('node:fs/promises')
   let files = 0
   let bytes = 0
   for (const entry of await readdir(target, { withFileTypes: true })) {
-    const child = await treeStats(join(target, entry.name))
+    const child = await measureTree(join(target, entry.name))
     files += child.files
     bytes += child.bytes
   }
@@ -56,7 +56,7 @@ async function treeStats(target: string): Promise<TreeStats> {
 }
 
 async function verifyCopy(source: string, destination: string): Promise<void> {
-  const [sourceStats, destinationStats] = await Promise.all([treeStats(source), treeStats(destination)])
+  const [sourceStats, destinationStats] = await Promise.all([measureTree(source), measureTree(destination)])
   if (sourceStats.files !== destinationStats.files || sourceStats.bytes !== destinationStats.bytes) {
     throw new Error('複製驗證失敗：檔案數量或容量不一致')
   }
@@ -70,7 +70,7 @@ export async function transferItem(source: string, destination: string): Promise
     return
   }
 
-  const sourceStats = await treeStats(source)
+  const sourceStats = await measureTree(source)
   const volume = await statfs(dirname(destination))
   const freeBytes = volume.bsize * volume.bavail
   if (freeBytes < sourceStats.bytes) {

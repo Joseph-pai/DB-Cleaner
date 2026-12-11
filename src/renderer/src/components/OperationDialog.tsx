@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import type {
   ConflictPolicy,
   DeviceInfo,
@@ -12,7 +12,13 @@ import { Icon } from './Icon'
 
 export type OperationDialogRequest =
   | { type: 'create-folder' }
-  | { type: 'move' | 'delete'; entries: FileEntry[]; guard?: OperationGuard }
+  | {
+      type: 'move' | 'delete'
+      entries: FileEntry[]
+      guard?: OperationGuard
+      /** 資料夾內未納入比對、但刪除時會一併移除的內容 */
+      ignored?: Record<string, { files: number; bytes: number }>
+    }
 
 interface Props {
   request: OperationDialogRequest
@@ -49,10 +55,52 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   const [results, setResults] = useState<OperationItemResult[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [measured, setMeasured] = useState<Record<string, number>>({})
+  const [measuring, setMeasuring] = useState(false)
+  const [measureFailed, setMeasureFailed] = useState(false)
 
   const entries = request.type === 'create-folder' ? [] : request.entries
   const guard = request.type === 'create-folder' ? undefined : request.guard
-  const totalBytes = entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0)
+  const ignored = request.type === 'create-folder' ? undefined : request.ignored
+  const folderPaths = useMemo(
+    () => entries.filter((entry) => entry.isDirectory && entry.size === null).map((entry) => entry.path),
+    [entries]
+  )
+  const ignoredWarnings = useMemo(() => {
+    if (!ignored) return []
+    return entries
+      .filter((entry) => entry.isDirectory && (ignored[entry.path]?.files ?? 0) > 0)
+      .map((entry) => {
+        const stats = ignored[entry.path] ?? { files: 0, bytes: 0 }
+        return { name: entry.name, files: stats.files, bytes: stats.bytes }
+      })
+  }, [entries, ignored])
+
+  useEffect(() => {
+    if (folderPaths.length === 0) return
+    let active = true
+    setMeasuring(true)
+    setMeasureFailed(false)
+    void window.api
+      .measurePaths(folderPaths)
+      .then((result) => {
+        if (!active) return
+        setMeasured(
+          Object.fromEntries(Object.entries(result).map(([path, stats]) => [path, stats.bytes]))
+        )
+      })
+      .catch(() => {
+        if (active) setMeasureFailed(true)
+      })
+      .finally(() => {
+        if (active) setMeasuring(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [folderPaths])
+
+  const totalBytes = entries.reduce((sum, entry) => sum + (entry.size ?? measured[entry.path] ?? 0), 0)
   const title = request.type === 'create-folder' ? '新增資料夾' : request.type === 'move' ? '移動所選項目' : '刪除確認'
 
   const finish = (batch: OperationBatchResult) => {
@@ -86,6 +134,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
   const confirmDisabled =
     busy ||
+    measuring ||
     (request.type === 'create-folder' && !name.trim()) ||
     (request.type === 'move' && (!destination || (conflict === 'overwrite' && !overwriteConfirmed))) ||
     (request.type === 'delete' && pendingPermanent.length > 0 && !permanentConfirmed)
@@ -102,8 +151,20 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
         {request.type !== 'create-folder' ? (
           <div className="operation-summary">
-            <strong>{entries.length}</strong> 個項目・{formatBytes(totalBytes)}
+            <strong>{entries.length}</strong> 個項目・{measuring ? '容量計算中…' : formatBytes(totalBytes)}
+            {measureFailed ? <span className="danger-text">部分資料夾容量無法計算</span> : null}
             {pendingPermanent.length > 0 ? <span className="danger-text">其中 {pendingPermanent.length} 項將永久刪除</span> : null}
+          </div>
+        ) : null}
+
+        {ignoredWarnings.length > 0 ? (
+          <div className="notice error">
+            {ignoredWarnings.map((warning) => (
+              <div key={warning.name}>
+                資料夾「{warning.name}」內另有 {warning.files} 個未納入比對的項目（
+                {formatBytes(warning.bytes)}），刪除時會一併移除。
+              </div>
+            ))}
           </div>
         ) : null}
 

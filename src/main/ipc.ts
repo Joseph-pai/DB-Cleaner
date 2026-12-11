@@ -20,6 +20,7 @@ import { listDevices } from './devices'
 import {
   createFolder,
   deletePermanently,
+  measureTree,
   moveItems,
   quarantineItem,
   restoreQuarantined
@@ -134,6 +135,22 @@ export function registerIpc(): void {
   ipcMain.handle('fs:read-dir', (_event, target: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')
     return readDirectory(target)
+  })
+
+  ipcMain.handle('fs:measure', async (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) {
+      throw new Error('無效的容量計算參數')
+    }
+    const result: Record<string, { files: number; bytes: number }> = {}
+    for (const path of removeNestedPaths(paths as string[])) {
+      try {
+        const resolved = await ensureAuthorized(path)
+        result[path] = await measureTree(resolved)
+      } catch {
+        result[path] = { files: 0, bytes: 0 }
+      }
+    }
+    return result
   })
 
   ipcMain.handle('dialog:choose-directory', async (event) => {

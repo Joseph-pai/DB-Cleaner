@@ -14,6 +14,33 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+describe('compareRoots 資料夾未納入內容', () => {
+  it('回報資料夾內未納入比對的隱藏檔與 0 byte 檔', async () => {
+    const one = join(root, 'one')
+    const two = join(root, 'two')
+    await mkdir(one)
+    await mkdir(two)
+    await writeFile(join(one, 'photo.jpg'), 'content')
+    await writeFile(join(two, 'photo.jpg'), 'content')
+    await writeFile(join(one, '.env'), 'SECRET1')
+    await writeFile(join(two, '.env'), 'SECRET2')
+    await writeFile(join(one, 'empty.txt'), '')
+    await writeFile(join(two, 'empty.txt'), '')
+
+    const result = await compareRoots([root], {
+      includeFiles: false,
+      includeFolders: true,
+      sameFolderName: false
+    })
+
+    const group = result.groups.find((item) => item.kind === 'folder')
+    expect(group).toBeTruthy()
+    const first = group!.items.find((item) => item.path === one)!
+    expect(first.ignoredFiles).toBe(2)
+    expect(first.ignoredBytes).toBe(Buffer.byteLength('SECRET1'))
+  })
+})
+
 describe('compareRoots 檔案比對', () => {
   it('同內容不同檔名與 mtime 仍列為重複，排除同大小不同內容與 0 byte', async () => {
     await writeFile(join(root, 'a.txt'), 'same-content')
