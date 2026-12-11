@@ -31,6 +31,7 @@ interface Candidate {
   name: string
   size: number
   mtime: number
+  ino: number
 }
 
 interface FolderCandidate extends Candidate {
@@ -40,6 +41,7 @@ interface FolderCandidate extends Candidate {
 interface CacheEntry {
   size: number
   mtime: number
+  ino?: number
   quick?: string
   full?: string
 }
@@ -112,9 +114,10 @@ async function quickFingerprint(candidate: Candidate, shouldCancel?: () => boole
   }
 }
 
-async function fullFingerprint(candidate: Candidate, shouldCancel?: () => boolean): Promise<string> {
+/** 計算單一檔案完整 SHA-256，供清理前驗證使用 */
+export async function hashFile(target: string, shouldCancel?: () => boolean): Promise<string> {
   const hash = createHash('sha256')
-  const stream = createReadStream(candidate.realPath)
+  const stream = createReadStream(target)
   for await (const chunk of stream) {
     if (shouldCancel?.()) {
       stream.destroy()
@@ -123,6 +126,10 @@ async function fullFingerprint(candidate: Candidate, shouldCancel?: () => boolea
     hash.update(chunk as Buffer)
   }
   return hash.digest('hex')
+}
+
+async function fullFingerprint(candidate: Candidate, shouldCancel?: () => boolean): Promise<string> {
+  return hashFile(candidate.realPath, shouldCancel)
 }
 
 function addGroup(
@@ -197,14 +204,19 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       physicalId: id,
       name: basename(path),
       size: directory ? 0 : info.size,
-      mtime: info.mtimeMs
+      mtime: info.mtimeMs,
+      ino: info.ino
     }
   }
 
   const cacheEntry = (item: Candidate): CacheEntry => {
     const existing = cache[item.realPath]
-    if (existing?.size === item.size && existing.mtime === item.mtime) return existing
-    const created: CacheEntry = { size: item.size, mtime: item.mtime }
+    const sameFile =
+      existing?.size === item.size &&
+      existing.mtime === item.mtime &&
+      (item.ino === 0 || existing.ino === undefined || existing.ino === item.ino)
+    if (sameFile) return existing
+    const created: CacheEntry = { size: item.size, mtime: item.mtime, ino: item.ino }
     cache[item.realPath] = created
     return created
   }
@@ -390,7 +402,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
                 physicalId: id,
                 name: dirent.name,
                 size: info.size,
-                mtime: info.mtimeMs
+                mtime: info.mtimeMs,
+                ino: info.ino
               }
               members.push({
                 relativePath: relative(folder.path, path),

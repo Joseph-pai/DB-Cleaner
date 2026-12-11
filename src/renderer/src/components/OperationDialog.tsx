@@ -4,6 +4,7 @@ import type {
   DeviceInfo,
   FileEntry,
   OperationBatchResult,
+  OperationGuard,
   OperationItemResult
 } from '../../../shared/types'
 import { formatBytes } from '../../../shared/format'
@@ -11,7 +12,7 @@ import { Icon } from './Icon'
 
 export type OperationDialogRequest =
   | { type: 'create-folder' }
-  | { type: 'move' | 'delete'; entries: FileEntry[] }
+  | { type: 'move' | 'delete'; entries: FileEntry[]; guard?: OperationGuard }
 
 interface Props {
   request: OperationDialogRequest
@@ -50,6 +51,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   const [error, setError] = useState('')
 
   const entries = request.type === 'create-folder' ? [] : request.entries
+  const guard = request.type === 'create-folder' ? undefined : request.guard
   const totalBytes = entries.reduce((sum, entry) => sum + (entry.size ?? 0), 0)
   const title = request.type === 'create-folder' ? '新增資料夾' : request.type === 'move' ? '移動所選項目' : '刪除確認'
 
@@ -240,12 +242,23 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
                       sources: entries.map((entry) => entry.path),
                       destination,
                       conflict,
-                      overwriteConfirmed
+                      overwriteConfirmed,
+                      guard
                     })
                   )
                 } else {
                   const paths = pendingPermanent.length > 0 ? pendingPermanent : entries.map((entry) => entry.path)
-                  void run(() => window.api.deleteItems({ paths, permanentConfirmed: pendingPermanent.length > 0 }))
+                  const activeGuard =
+                    guard && pendingPermanent.length > 0
+                      ? { ...guard, items: guard.items.filter((item) => pendingPermanent.includes(item.path)) }
+                      : guard
+                  void run(() =>
+                    window.api.deleteItems({
+                      paths,
+                      permanentConfirmed: pendingPermanent.length > 0,
+                      guard: activeGuard
+                    })
+                  )
                 }
               }}
             >

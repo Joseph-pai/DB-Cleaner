@@ -4,7 +4,9 @@ import type {
   CompareItem,
   CompareProgress,
   CompareResult,
-  FileEntry
+  FileEntry,
+  OperationGuard,
+  OperationGuardItem
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import { fileExtension, formatBytes, formatDate } from '../../../shared/format'
@@ -29,6 +31,37 @@ function toFileEntry(item: CompareItem): FileEntry {
     mtime: item.mtime,
     ext: item.isDirectory ? '' : fileExtension(item.name)
   }
+}
+
+function toGuardItem(group: CompareGroup, item: CompareItem): OperationGuardItem {
+  return {
+    path: item.path,
+    isDirectory: item.isDirectory,
+    size: item.isDirectory ? null : group.size,
+    mtime: item.mtime,
+    hash: group.kind === 'file' ? group.hash : undefined
+  }
+}
+
+/** 清理前驗證用：勾選項目與所有群組的主要保留 */
+function buildOperationGuard(
+  groups: CompareGroup[],
+  keeps: Record<string, string>,
+  selected: string[]
+): OperationGuard {
+  const selectedSet = new Set(selected)
+  const items: OperationGuardItem[] = []
+  for (const group of groups) {
+    for (const item of group.items) {
+      if (selectedSet.has(item.path)) items.push(toGuardItem(group, item))
+    }
+  }
+  const keepItems: OperationGuardItem[] = []
+  for (const group of groups) {
+    const keep = group.items.find((item) => item.path === keeps[group.id])
+    if (keep) keepItems.push(toGuardItem(group, keep))
+  }
+  return { items, keeps: keepItems }
 }
 
 function GroupCard({
@@ -217,7 +250,11 @@ export function CompareView(): ReactElement {
 
   const openOperation = (type: 'move' | 'delete') => {
     if (!validation.valid) return
-    setOperation({ type, entries: validation.selectedItems.map(toFileEntry) })
+    setOperation({
+      type,
+      entries: validation.selectedItems.map(toFileEntry),
+      guard: buildOperationGuard(groups, keeps, selected)
+    })
   }
 
   return (

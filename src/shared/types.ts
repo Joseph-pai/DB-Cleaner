@@ -103,16 +103,32 @@ export interface OperationLogEntry {
   message?: string
 }
 
+export interface OperationGuardItem {
+  path: string
+  isDirectory: boolean
+  size: number | null
+  mtime: number
+  /** 檔案內容雜湊；資料夾不比對 */
+  hash?: string
+}
+
+export interface OperationGuard {
+  items: OperationGuardItem[]
+  keeps: OperationGuardItem[]
+}
+
 export interface MoveRequest {
   sources: string[]
   destination: string
   conflict: ConflictPolicy
   overwriteConfirmed?: boolean
+  guard?: OperationGuard
 }
 
 export interface DeleteRequest {
   paths: string[]
   permanentConfirmed: boolean
+  guard?: OperationGuard
 }
 
 export type ComparePhase = 'scan' | 'quick' | 'hash' | 'folders'

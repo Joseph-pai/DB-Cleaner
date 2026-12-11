@@ -26,6 +26,7 @@ import {
 } from './file-operations'
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
 import { isPathWithin, removeNestedPaths } from './path-guard'
+import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { registerMediaIpc } from './media'
@@ -174,6 +175,7 @@ export function registerIpc(): void {
     const destination = await ensureMutable(request.destination)
     const sources = removeNestedPaths(request.sources)
     for (const source of sources) await ensureMutable(source)
+    await verifyOperationGuard(request.guard, sources)
 
     const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
     const backupLogs: OperationLogEntry[] = []
@@ -229,6 +231,7 @@ export function registerIpc(): void {
     const batchId = randomUUID()
     const paths = removeNestedPaths(request.paths)
     for (const path of paths) await ensureMutable(path)
+    await verifyOperationGuard(request.guard, paths)
 
     const results: OperationItemResult[] = []
     const logs: OperationLogEntry[] = []
