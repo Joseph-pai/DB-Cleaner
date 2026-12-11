@@ -3,9 +3,11 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  copyItems,
   createFolder,
   moveItems,
   quarantineItem,
+  renameItem,
   restoreQuarantined,
   uniqueDestination
 } from '../src/main/file-operations'
@@ -132,5 +134,70 @@ describe('隔離區與還原', () => {
     const target = join(destination, 'same.txt')
     await writeFile(target, 'old')
     expect(await uniqueDestination(target, false)).toBe(join(destination, 'same (1).txt'))
+  })
+})
+
+describe('renameItem', () => {
+  it('重新命名檔案', async () => {
+    const file = join(source, 'old.txt')
+    await writeFile(file, 'content')
+    const renamed = await renameItem(file, 'new.txt')
+    expect(renamed).toBe(join(source, 'new.txt'))
+    await expect(readFile(renamed, 'utf8')).resolves.toBe('content')
+  })
+
+  it('拒絕含路徑分隔符或已存在的名稱', async () => {
+    const file = join(source, 'old.txt')
+    await writeFile(file, 'content')
+    await writeFile(join(source, 'exists.txt'), 'other')
+    await expect(renameItem(file, '../escape.txt')).rejects.toThrow()
+    await expect(renameItem(file, 'exists.txt')).rejects.toThrow('同目錄已有相同名稱')
+  })
+})
+
+describe('copyItems', () => {
+  it('複製檔案並驗證內容', async () => {
+    const file = join(source, 'photo.jpg')
+    await writeFile(file, 'photo')
+    const results = await copyItems([file], destination, 'rename')
+    expect(results[0].status).toBe('success')
+    await expect(readFile(join(destination, 'photo.jpg'), 'utf8')).resolves.toBe('photo')
+    await expect(readFile(file, 'utf8')).resolves.toBe('photo')
+  })
+
+  it('同名時可略過或自動改名', async () => {
+    const file = join(source, 'photo.jpg')
+    await writeFile(file, 'new')
+    await writeFile(join(destination, 'photo.jpg'), 'old')
+
+    const skipped = await copyItems([file], destination, 'skip')
+    expect(skipped[0].status).toBe('skipped')
+
+    const renamed = await copyItems([file], destination, 'rename')
+    expect(renamed[0].destination).toBe(join(destination, 'photo (1).jpg'))
+    await expect(readFile(join(destination, 'photo (1).jpg'), 'utf8')).resolves.toBe('new')
+  })
+
+  it('覆蓋前必須提供備份機制', async () => {
+    const file = join(source, 'photo.jpg')
+    await writeFile(file, 'new')
+    await writeFile(join(destination, 'photo.jpg'), 'old')
+
+    const blocked = await copyItems([file], destination, 'overwrite')
+    expect(blocked[0].status).toBe('failed')
+    await expect(readFile(join(destination, 'photo.jpg'), 'utf8')).resolves.toBe('old')
+
+    const backupDir = join(root, 'backup')
+    await mkdir(backupDir)
+    const copied = await copyItems([file], destination, 'overwrite', {
+      backupOverwrite: async (target) => {
+        const backup = join(backupDir, 'photo.jpg')
+        await rename(target, backup)
+        return backup
+      }
+    })
+    expect(copied[0].status).toBe('success')
+    await expect(readFile(join(destination, 'photo.jpg'), 'utf8')).resolves.toBe('new')
+    await expect(readFile(join(backupDir, 'photo.jpg'), 'utf8')).resolves.toBe('old')
   })
 })

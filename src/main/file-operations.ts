@@ -142,6 +142,64 @@ export async function moveItems(
   return results
 }
 
+export async function renameItem(source: string, newName: string): Promise<string> {
+  const destination = join(dirname(source), validateFolderName(newName))
+  if (normalizePath(destination) === normalizePath(source)) return source
+  if (await pathExists(destination)) throw new Error('同目錄已有相同名稱')
+  await rename(source, destination)
+  return destination
+}
+
+export async function copyItems(
+  sources: string[],
+  destination: string,
+  conflict: ConflictPolicy,
+  options: MoveOptions = {}
+): Promise<OperationItemResult[]> {
+  const results: OperationItemResult[] = []
+  const destinationInfo = await lstat(destination)
+  if (!destinationInfo.isDirectory()) throw new Error('複製目的地必須是資料夾')
+
+  for (const source of removeNestedPaths(sources)) {
+    let target = join(destination, basename(source))
+    try {
+      if (isPathWithin(source, destination)) throw new Error('目的地不可位於來源項目內')
+      if (await pathExists(target)) {
+        if (conflict === 'skip') {
+          results.push({ source, destination: target, status: 'skipped', message: '目的地已有同名項目' })
+          continue
+        }
+        if (conflict === 'rename') {
+          target = await uniqueDestination(target, (await lstat(source)).isDirectory())
+        } else {
+          if (!options.backupOverwrite) throw new Error('覆蓋同名項目需要備份機制')
+          const backupPath = await options.backupOverwrite(target)
+          if (!backupPath) throw new Error('無法備份目的地項目，已取消覆蓋')
+        }
+      }
+
+      let copied = false
+      try {
+        await cp(source, target, {
+          recursive: true,
+          force: false,
+          errorOnExist: true,
+          preserveTimestamps: true
+        })
+        copied = true
+        await verifyCopy(source, target)
+      } catch (error) {
+        if (copied) await rm(target, { recursive: true, force: true }).catch(() => undefined)
+        throw error
+      }
+      results.push({ source, destination: target, status: 'success' })
+    } catch (error) {
+      results.push({ source, destination: target, status: 'failed', message: (error as Error).message })
+    }
+  }
+  return results
+}
+
 export async function quarantineItem(
   source: string,
   quarantineRoot: string,

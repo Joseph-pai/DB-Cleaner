@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
   CompareRequest,
+  CopyRequest,
   DeleteRequest,
   FileEntry,
   MoveRequest,
@@ -18,11 +19,13 @@ import { fileExtension } from '../shared/format'
 import { ensureAuthorized, ensureMutable } from './authorization'
 import { listDevices } from './devices'
 import {
+  copyItems,
   createFolder,
   deletePermanently,
   measureTree,
   moveItems,
   quarantineItem,
+  renameItem,
   restoreQuarantined
 } from './file-operations'
 import { appendOperationLogs, listOperationLogs, quarantineRoot, updateOperationLog } from './operation-log'
@@ -121,6 +124,44 @@ function makeLog(
   }
 }
 
+let backupSequence = 0
+
+/** 覆蓋前備份目的地：本機進隔離區、外接進系統垃圾桶，失敗即中止該項目 */
+async function backupDestination(
+  target: string,
+  batchId: string,
+  logs: OperationLogEntry[]
+): Promise<string> {
+  const size = await itemSize(target)
+  const device = await deviceForPath(target)
+  const isExternal = Boolean(device && (device.removable || device.kind !== 'local'))
+  if (isExternal) {
+    await shell.trashItem(target)
+    logs.push(
+      makeLog(
+        batchId,
+        'trash',
+        target,
+        { source: target, status: 'success', message: '覆蓋前備份至系統垃圾桶' },
+        { size, devicePath: device?.path }
+      )
+    )
+    return '系統垃圾桶'
+  }
+  const backupPath = await quarantineItem(target, quarantineRoot(), batchId, backupSequence)
+  backupSequence += 1
+  logs.push(
+    makeLog(
+      batchId,
+      'quarantine',
+      target,
+      { source: target, destination: backupPath, status: 'success', message: '覆蓋前備份，可還原' },
+      { quarantinePath: backupPath, size, devicePath: device?.path }
+    )
+  )
+  return backupPath
+}
+
 export function registerIpc(): void {
   registerMediaIpc()
 
@@ -208,6 +249,50 @@ export function registerIpc(): void {
     }
   })
 
+  ipcMain.handle('fs:rename', async (_event, source: unknown, newName: unknown) => {
+    if (typeof source !== 'string' || typeof newName !== 'string') throw new Error('無效的重新命名參數')
+    const batchId = randomUUID()
+    let result: OperationItemResult
+    try {
+      const resolved = await ensureMutable(source)
+      const destination = await renameItem(resolved, newName)
+      result = { source, destination, status: 'success' }
+    } catch (error) {
+      result = { source, status: 'failed', message: (error as Error).message }
+    }
+    await appendOperationLogs([makeLog(batchId, 'rename', source, result)]).catch(() => undefined)
+    return { batchId, action: 'rename' as const, results: [result] }
+  })
+
+  ipcMain.handle('fs:copy', async (_event, request: CopyRequest) => {
+    if (!request || !Array.isArray(request.sources) || request.sources.length === 0) {
+      throw new Error('複製來源不可為空')
+    }
+    if (request.conflict === 'overwrite' && !request.overwriteConfirmed) {
+      throw new Error('覆蓋同名項目需要額外確認')
+    }
+    const batchId = randomUUID()
+    const destination = await ensureMutable(request.destination)
+    const sources = removeNestedPaths(request.sources)
+    for (const source of sources) await ensureAuthorized(source)
+
+    const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
+    const backupLogs: OperationLogEntry[] = []
+    const results = await copyItems(sources, destination, request.conflict, {
+      backupOverwrite: (target) => backupDestination(target, batchId, backupLogs)
+    })
+    const logs = await Promise.all(
+      results.map(async (result) =>
+        makeLog(batchId, 'copy', result.source, result, {
+          size: sizes.get(result.source) ?? null,
+          devicePath: (await deviceForPath(result.source))?.path
+        })
+      )
+    )
+    await appendOperationLogs([...backupLogs, ...logs]).catch(() => undefined)
+    return { batchId, action: 'copy' as const, results }
+  })
+
   ipcMain.handle('fs:move', async (_event, request: MoveRequest) => {
     if (!request || !Array.isArray(request.sources) || request.sources.length === 0) {
       throw new Error('移動來源不可為空')
@@ -223,38 +308,8 @@ export function registerIpc(): void {
 
     const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
     const backupLogs: OperationLogEntry[] = []
-    let backupIndex = 0
     const results = await moveItems(sources, destination, request.conflict, {
-      backupOverwrite: async (target) => {
-        const size = await itemSize(target)
-        const device = await deviceForPath(target)
-        const isExternal = Boolean(device && (device.removable || device.kind !== 'local'))
-        if (isExternal) {
-          await shell.trashItem(target)
-          backupLogs.push(
-            makeLog(
-              batchId,
-              'trash',
-              target,
-              { source: target, status: 'success', message: '覆蓋前備份至系統垃圾桶' },
-              { size, devicePath: device?.path }
-            )
-          )
-          return '系統垃圾桶'
-        }
-        const backupPath = await quarantineItem(target, quarantineRoot(), batchId, backupIndex)
-        backupIndex += 1
-        backupLogs.push(
-          makeLog(
-            batchId,
-            'quarantine',
-            target,
-            { source: target, destination: backupPath, status: 'success', message: '覆蓋前備份，可還原' },
-            { quarantinePath: backupPath, size, devicePath: device?.path }
-          )
-        )
-        return backupPath
-      }
+      backupOverwrite: (target) => backupDestination(target, batchId, backupLogs)
     })
     const logs = await Promise.all(
       results.map(async (result) =>

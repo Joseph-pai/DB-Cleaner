@@ -7,6 +7,7 @@ import type {
   CompareProgress,
   CompareRequest,
   CompareResult,
+  CopyRequest,
   DeleteRequest,
   DeviceInfo,
   MoveRequest,
@@ -51,6 +52,9 @@ const api = {
   createFolder: (parent: string, name: string) =>
     ipcRenderer.invoke('fs:create-folder', parent, name) as Promise<OperationBatchResult>,
   moveItems: (request: MoveRequest) => ipcRenderer.invoke('fs:move', request) as Promise<OperationBatchResult>,
+  copyItems: (request: CopyRequest) => ipcRenderer.invoke('fs:copy', request) as Promise<OperationBatchResult>,
+  renameItem: (source: string, newName: string) =>
+    ipcRenderer.invoke('fs:rename', source, newName) as Promise<OperationBatchResult>,
   deleteItems: (request: DeleteRequest) =>
     ipcRenderer.invoke('fs:delete', request) as Promise<OperationBatchResult>,
   listOperationLogs: () => ipcRenderer.invoke('history:list') as Promise<OperationLogEntry[]>,

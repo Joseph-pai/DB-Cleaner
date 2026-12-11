@@ -5,6 +5,8 @@ import { Icon } from './Icon'
 
 const actionLabels: Record<OperationLogEntry['action'], string> = {
   'create-folder': '新增資料夾',
+  rename: '重新命名',
+  copy: '複製',
   move: '移動',
   quarantine: '移至隔離區',
   trash: '移至垃圾桶',

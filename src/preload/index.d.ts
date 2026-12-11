@@ -6,6 +6,7 @@ import type {
   CompareProgress,
   CompareRequest,
   CompareResult,
+  CopyRequest,
   DeleteRequest,
   DeviceInfo,
   MoveRequest,
@@ -31,6 +32,8 @@ export interface DbCleanerApi {
   checkAccess: (paths: string[]) => Promise<CheckAccessResult[]>
   createFolder: (parent: string, name: string) => Promise<OperationBatchResult>
   moveItems: (request: MoveRequest) => Promise<OperationBatchResult>
+  copyItems: (request: CopyRequest) => Promise<OperationBatchResult>
+  renameItem: (source: string, newName: string) => Promise<OperationBatchResult>
   deleteItems: (request: DeleteRequest) => Promise<OperationBatchResult>
   listOperationLogs: () => Promise<OperationLogEntry[]>
   restoreOperation: (id: string) => Promise<OperationBatchResult>

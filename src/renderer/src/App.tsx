@@ -722,6 +722,11 @@ export default function App(): ReactElement {
         }
         return
       }
+      if (event.key === 'F2' && operationEntriesRef.current.length === 1) {
+        event.preventDefault()
+        setOperation({ type: 'rename', entries: operationEntriesRef.current })
+        return
+      }
       if (event.key === ' ') {
         const current = activeEntryRef.current
         if (current && !current.isDirectory && isAudioCandidate(current.ext)) {
@@ -946,10 +951,25 @@ export default function App(): ReactElement {
               <button
                 className="btn"
                 disabled={operationEntries.length === 0}
+                onClick={() => setOperation({ type: 'copy', entries: operationEntries })}
+              >
+                <Icon name="file" className="sm" />
+                複製
+              </button>
+              <button
+                className="btn"
+                disabled={operationEntries.length === 0}
                 onClick={() => setOperation({ type: 'move', entries: operationEntries })}
               >
                 <Icon name="move" className="sm" />
                 移動
+              </button>
+              <button
+                className="btn"
+                disabled={operationEntries.length !== 1}
+                onClick={() => setOperation({ type: 'rename', entries: operationEntries })}
+              >
+                重新命名
               </button>
               <button
                 className="btn danger-ghost"

@@ -13,8 +13,9 @@ import { Icon } from './Icon'
 
 export type OperationDialogRequest =
   | { type: 'create-folder' }
+  | { type: 'rename'; entries: FileEntry[] }
   | {
-      type: 'move' | 'delete'
+      type: 'copy' | 'move' | 'delete'
       entries: FileEntry[]
       guard?: OperationGuard
       /** 資料夾內未納入比對、但刪除時會一併移除的內容 */
@@ -37,7 +38,7 @@ function resultLabel(result: OperationItemResult): string {
 }
 
 export function OperationDialog({ request, cwd, devices, onClose, onCompleted }: Props): ReactElement {
-  const [name, setName] = useState('')
+  const [name, setName] = useState(request.type === 'rename' ? request.entries[0]?.name ?? '' : '')
   const [destination, setDestination] = useState('')
   const [conflict, setConflict] = useState<ConflictPolicy>('rename')
   const [overwriteConfirmed, setOverwriteConfirmed] = useState(false)
@@ -51,8 +52,8 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   const [measureFailed, setMeasureFailed] = useState(false)
 
   const entries = request.type === 'create-folder' ? [] : request.entries
-  const guard = request.type === 'create-folder' ? undefined : request.guard
-  const ignored = request.type === 'create-folder' ? undefined : request.ignored
+  const guard = request.type === 'move' || request.type === 'delete' ? request.guard : undefined
+  const ignored = request.type === 'move' || request.type === 'delete' ? request.ignored : undefined
   const folderPaths = useMemo(
     () => entries.filter((entry) => entry.isDirectory && entry.size === null).map((entry) => entry.path),
     [entries]
@@ -92,7 +93,16 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
   }, [folderPaths])
 
   const totalBytes = entries.reduce((sum, entry) => sum + (entry.size ?? measured[entry.path] ?? 0), 0)
-  const title = request.type === 'create-folder' ? '新增資料夾' : request.type === 'move' ? '移動所選項目' : '刪除確認'
+  const title =
+    request.type === 'create-folder'
+      ? '新增資料夾'
+      : request.type === 'rename'
+        ? '重新命名'
+        : request.type === 'copy'
+          ? '複製所選項目'
+          : request.type === 'move'
+            ? '移動所選項目'
+            : '刪除確認'
 
   const finish = (batch: OperationBatchResult) => {
     const success = batch.results.filter((item) => item.status === 'success').length
@@ -127,7 +137,9 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
     busy ||
     measuring ||
     (request.type === 'create-folder' && !name.trim()) ||
-    (request.type === 'move' && (!destination || (conflict === 'overwrite' && !overwriteConfirmed))) ||
+    (request.type === 'rename' && (!name.trim() || name === entries[0]?.name)) ||
+    ((request.type === 'copy' || request.type === 'move') &&
+      (!destination || (conflict === 'overwrite' && !overwriteConfirmed))) ||
     (request.type === 'delete' && pendingPermanent.length > 0 && !permanentConfirmed)
 
   return (
@@ -174,10 +186,26 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
           </label>
         ) : null}
 
-        {request.type === 'move' ? (
+        {request.type === 'rename' ? (
+          <label className="field">
+            <span>新名稱</span>
+            <input
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !confirmDisabled) {
+                  void run(() => window.api.renameItem(entries[0].path, name))
+                }
+              }}
+            />
+          </label>
+        ) : null}
+
+        {request.type === 'copy' || request.type === 'move' ? (
           <>
             <label className="field">
-              <span>要移動到哪個資料夾？</span>
+              <span>{request.type === 'copy' ? '要複製到哪個資料夾？' : '要移動到哪個資料夾？'}</span>
               <div className="destination-row">
                 <input value={destination} readOnly placeholder="請選擇目的地" />
                 <button
@@ -288,6 +316,17 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
               onClick={() => {
                 if (request.type === 'create-folder') {
                   void run(() => window.api.createFolder(cwd, name))
+                } else if (request.type === 'rename') {
+                  void run(() => window.api.renameItem(entries[0].path, name))
+                } else if (request.type === 'copy') {
+                  void run(() =>
+                    window.api.copyItems({
+                      sources: entries.map((entry) => entry.path),
+                      destination,
+                      conflict,
+                      overwriteConfirmed
+                    })
+                  )
                 } else if (request.type === 'move') {
                   void run(() =>
                     window.api.moveItems({
@@ -314,7 +353,19 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
                 }
               }}
             >
-              {busy ? '處理中…' : pendingPermanent.length > 0 ? '永久刪除' : request.type === 'delete' ? '確認刪除' : '確認'}
+              {busy
+                ? '處理中…'
+                : pendingPermanent.length > 0
+                  ? '永久刪除'
+                  : request.type === 'delete'
+                    ? '確認刪除'
+                    : request.type === 'copy'
+                      ? '確認複製'
+                      : request.type === 'move'
+                        ? '確認移動'
+                        : request.type === 'rename'
+                          ? '重新命名'
+                          : '確認'}
             </button>
           ) : null}
         </div>
