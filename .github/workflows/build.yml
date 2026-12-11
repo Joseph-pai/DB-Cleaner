@@ -63,3 +63,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: npm run dist:release
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-cleaner-${{ matrix.os }}
+          path: |
+            release/*.dmg
+            release/*.exe
+          if-no-files-found: error
