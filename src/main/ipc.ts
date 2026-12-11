@@ -251,6 +251,18 @@ export function registerIpc(): void {
     homeDir: app.getPath('home')
   }))
 
+  ipcMain.handle('app:open-permission-settings', async () => {
+    if (process.platform === 'darwin') {
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+      return true
+    }
+    if (process.platform === 'win32') {
+      await shell.openExternal('ms-settings:privacy')
+      return true
+    }
+    return false
+  })
+
   ipcMain.handle('devices:list', () => listDevices(true))
 
   ipcMain.handle('media:playback', (_event, active: unknown) => {

@@ -136,6 +136,8 @@ const zhTW = {
   unreadableCount: '此目錄有 {count} 項無法讀取',
   selectedSummary: '已選 {count} 項',
   selectedBytes: '選取容量 {value}',
+  comparePending: '待清理 {count} 項',
+  openPermissionSettings: '開啟系統設定',
 
   // 略過原因與略過項目對話框
   skipReasonPermission: '權限不足',
@@ -479,6 +481,8 @@ const zhCN: Record<TranslationKey, string> = {
   unreadableCount: '此目录有 {count} 项无法读取',
   selectedSummary: '已选 {count} 项',
   selectedBytes: '选取容量 {value}',
+  comparePending: '待清理 {count} 项',
+  openPermissionSettings: '打开系统设置',
 
   skipReasonPermission: '权限不足',
   skipReasonMissing: '已不存在',
@@ -810,6 +814,8 @@ const en: Record<TranslationKey, string> = {
   unreadableCount: '{count} items in this folder cannot be read',
   selectedSummary: '{count} selected',
   selectedBytes: 'Selected size {value}',
+  comparePending: '{count} to clean',
+  openPermissionSettings: 'Open system settings',
 
   skipReasonPermission: 'Permission denied',
   skipReasonMissing: 'Missing',

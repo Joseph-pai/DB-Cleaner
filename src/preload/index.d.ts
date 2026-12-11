@@ -24,6 +24,7 @@ import type {
 
 export interface DbCleanerApi {
   appInfo: () => Promise<{ platform: string; version: string; homeDir: string }>
+  openPermissionSettings: () => Promise<boolean>
   listDevices: () => Promise<DeviceInfo[]>
   readDir: (target: string, includeHidden?: boolean) => Promise<ReadDirResult>
   mediaSource: (request: MediaSourceRequest) => Promise<MediaSource>

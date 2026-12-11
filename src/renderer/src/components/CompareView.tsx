@@ -214,6 +214,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const customTypes = useAppStore((state) => state.settings.customFileTypes)
   const saveSettings = useAppStore((state) => state.saveSettings)
   const compareRequest = useAppStore((state) => state.compareRequest)
+  const setCompareSummary = useAppStore((state) => state.setCompareSummary)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
     cwd ? [{ path: cwd, isDirectory: true }] : []
@@ -364,6 +365,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setTypeError((cause as Error).message)
     }
   }
+
+  useEffect(() => {
+    setCompareSummary({ selected: validation.selectedItems.length, bytes: validation.selectedBytes })
+  }, [validation, setCompareSummary])
 
   const runCompare = async (paths: string[], sides: Sides, reference: string | null) => {
     if (paths.length === 0) {

@@ -39,6 +39,7 @@ const api = {
     version: string
     homeDir: string
   }>,
+  openPermissionSettings: () => ipcRenderer.invoke('app:open-permission-settings') as Promise<boolean>,
   listDevices: () => ipcRenderer.invoke('devices:list') as Promise<DeviceInfo[]>,
   readDir: (target: string, includeHidden = true) =>
     ipcRenderer.invoke('fs:read-dir', target, includeHidden) as Promise<ReadDirResult>,

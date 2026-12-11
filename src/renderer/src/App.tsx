@@ -545,12 +545,19 @@ function Inspector({
   )
 }
 
-function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactElement {
+function StatusBar({
+  mode,
+  onShowSkipped
+}: {
+  mode: 'browse' | 'compare' | 'history'
+  onShowSkipped: () => void
+}): ReactElement {
   const scan = useAppStore((state) => state.scan)
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
   const skippedCount = useAppStore((state) => state.skippedCount)
   const folderSizes = useAppStore((state) => state.folderSizes)
+  const compareSummary = useAppStore((state) => state.compareSummary)
   const cancelScan = useAppStore((state) => state.cancelScan)
   const { t } = useI18n()
 
@@ -562,54 +569,74 @@ function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactEleme
 
   return (
     <div className="statusbar">
-      {scan.status === 'running' ? (
-        <>
-          <span className="status-dot running" />
-          <div className="scan-progress">
-            <div className="scan-track">
-              <div className="scan-fill indeterminate" />
+      {mode === 'browse' ? (
+        scan.status === 'running' ? (
+          <>
+            <span className="status-dot running" />
+            <div className="scan-progress">
+              <div className="scan-track">
+                <div className="scan-fill indeterminate" />
+              </div>
+              <span>
+                {t('scanRunning', {
+                  files: scan.progress?.files.toLocaleString() ?? 0,
+                  bytes: formatBytes(scan.progress?.bytes ?? 0)
+                })}
+              </span>
+              <button className="btn small" onClick={() => void cancelScan()}>
+                {t('cancel')}
+              </button>
             </div>
+          </>
+        ) : scan.status === 'done' && scan.result ? (
+          <>
+            <span className="status-dot done" />
             <span>
-              {t('scanRunning', {
-                files: scan.progress?.files.toLocaleString() ?? 0,
-                bytes: formatBytes(scan.progress?.bytes ?? 0)
+              {t('scanDone', {
+                files: scan.result.files.toLocaleString(),
+                folders: scan.result.folders.toLocaleString(),
+                bytes: formatBytes(scan.result.bytes),
+                ms: Math.round(scan.result.durationMs)
               })}
             </span>
-            <button className="btn small" onClick={() => void cancelScan()}>
-              {t('cancel')}
-            </button>
-          </div>
-        </>
-      ) : scan.status === 'done' && scan.result ? (
+            {scan.result.skipped.length > 0 ? (
+              <button
+                type="button"
+                className="badge amber"
+                style={{ border: 0, cursor: 'pointer' }}
+                title={t('viewSkipped')}
+                onClick={onShowSkipped}
+              >
+                {t('skippedBadge', { count: scan.result.skipped.length })}
+              </button>
+            ) : null}
+            {scan.result.skipped.some((item) => item.reason === 'offline') ? (
+              <span className="danger-text">{t('scanOfflineNotice')}</span>
+            ) : null}
+          </>
+        ) : scan.status === 'error' ? (
+          <>
+            <span className="status-dot error" />
+            <span>{t('scanFailed', { message: scan.error ?? '' })}</span>
+            {scan.errorKind === 'permission' ? (
+              <button className="btn small" onClick={() => void window.api.openPermissionSettings()}>
+                {t('openPermissionSettings')}
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <span className="status-dot" />
+            <span>{t('ready')}</span>
+          </>
+        )
+      ) : mode === 'compare' && compareSummary ? (
         <>
           <span className="status-dot done" />
+          <span>{t('comparePending', { count: compareSummary.selected })}</span>
           <span>
-            {t('scanDone', {
-              files: scan.result.files.toLocaleString(),
-              folders: scan.result.folders.toLocaleString(),
-              bytes: formatBytes(scan.result.bytes),
-              ms: Math.round(scan.result.durationMs)
-            })}
+            {t('compareReclaim')} {formatBytes(compareSummary.bytes)}
           </span>
-          {scan.result.skipped.length > 0 ? (
-            <button
-              type="button"
-              className="badge amber"
-              style={{ border: 0, cursor: 'pointer' }}
-              title={t('viewSkipped')}
-              onClick={onShowSkipped}
-            >
-              {t('skippedBadge', { count: scan.result.skipped.length })}
-            </button>
-          ) : null}
-          {scan.result.skipped.some((item) => item.reason === 'offline') ? (
-            <span className="danger-text">{t('scanOfflineNotice')}</span>
-          ) : null}
-        </>
-      ) : scan.status === 'error' ? (
-        <>
-          <span className="status-dot error" />
-          <span>{t('scanFailed', { message: scan.error ?? '' })}</span>
         </>
       ) : (
         <>
@@ -619,13 +646,17 @@ function StatusBar({ onShowSkipped }: { onShowSkipped: () => void }): ReactEleme
       )}
 
       <span className="spacer" />
-      {skippedCount > 0 ? (
-        <button type="button" className="status-link" onClick={onShowSkipped}>
-          {t('unreadableCount', { count: skippedCount })}
-        </button>
+      {mode === 'browse' ? (
+        <>
+          {skippedCount > 0 ? (
+            <button type="button" className="status-link" onClick={onShowSkipped}>
+              {t('unreadableCount', { count: skippedCount })}
+            </button>
+          ) : null}
+          <span>{t('selectedSummary', { count: selection.length })}</span>
+          <span>{t('selectedBytes', { value: selection.length > 0 ? formatBytes(selectedBytes) : '—' })}</span>
+        </>
       ) : null}
-      <span>{t('selectedSummary', { count: selection.length })}</span>
-      <span>{t('selectedBytes', { value: selection.length > 0 ? formatBytes(selectedBytes) : '—' })}</span>
     </div>
   )
 }
@@ -1175,7 +1206,7 @@ export default function App(): ReactElement {
         </aside>
       </div>
 
-      <StatusBar onShowSkipped={() => setSkippedOpen(true)} />
+      <StatusBar mode={mode} onShowSkipped={() => setSkippedOpen(true)} />
       {playerTrack ? (
         <AudioPlayer
           track={playerTrack}

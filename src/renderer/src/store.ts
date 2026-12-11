@@ -12,6 +12,8 @@ export interface ScanState {
   progress: ScanProgress | null
   result: ScanResult | null
   error: string | null
+  /** 掃描失敗原因，權限不足時介面提供開啟系統設定的入口 */
+  errorKind: 'permission' | 'missing' | 'error' | null
 }
 
 interface AppState {
@@ -37,6 +39,9 @@ interface AppState {
   scan: ScanState
   /** 由瀏覽頁「搜尋重複」帶入的單檔參考請求 */
   compareRequest: { reference: string; scope: string; nonce: number } | null
+  /** 比對頁目前勾選的清理量，供狀態列顯示 */
+  compareSummary: { selected: number; bytes: number } | null
+  setCompareSummary: (summary: { selected: number; bytes: number } | null) => void
   init: () => Promise<void>
   refreshDevices: () => Promise<void>
   requestDuplicateSearch: (reference: string, scope: string) => void
@@ -86,11 +91,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   showHidden: true,
   kindFilter: 'all',
   folderSizes: {},
-  scan: { status: 'idle', jobId: null, progress: null, result: null, error: null },
+  scan: { status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null },
   compareRequest: null,
+  compareSummary: null,
 
   requestDuplicateSearch(reference, scope) {
     set({ compareRequest: { reference, scope, nonce: Date.now() } })
+  },
+
+  setCompareSummary(summary) {
+    set({ compareSummary: summary })
   },
 
   async init() {
@@ -211,7 +221,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const root = path ?? get().cwd
     if (!root) return
     if (get().scan.status === 'running') return
-    set({ scan: { status: 'running', jobId: null, progress: null, result: null, error: null } })
+    set({ scan: { status: 'running', jobId: null, progress: null, result: null, error: null, errorKind: null } })
     try {
       const [check] = await window.api.checkAccess([root])
       if (check && !check.ok) {
@@ -224,7 +234,8 @@ export const useAppStore = create<AppState>((set, get) => ({
               : translate(language, 'scanReadError', {
                   message: check.message ?? translate(language, 'unknownError')
                 })
-        set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: message } })
+        const errorKind = check.reason === 'permission' || check.reason === 'missing' ? check.reason : 'error'
+        set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: message, errorKind } })
         return
       }
       const jobId = await window.api.startScan({
@@ -234,7 +245,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       })
       set((state) => ({ scan: { ...state.scan, jobId } }))
     } catch (error) {
-      set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: (error as Error).message } })
+      set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: (error as Error).message, errorKind: 'error' } })
     }
   },
 
@@ -253,7 +264,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const { scan } = get()
     if (scan.jobId && result.jobId !== scan.jobId) return
     set({
-      scan: { status: 'done', jobId: result.jobId, progress: null, result, error: null },
+      scan: { status: 'done', jobId: result.jobId, progress: null, result, error: null, errorKind: null },
       folderSizes: { ...get().folderSizes, ...result.folderSizes }
     })
   },
@@ -261,12 +272,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   handleScanError(jobId, message) {
     const { scan } = get()
     if (scan.jobId && jobId !== scan.jobId) return
-    set({ scan: { status: 'error', jobId, progress: null, result: null, error: message } })
+    set({ scan: { status: 'error', jobId, progress: null, result: null, error: message, errorKind: 'error' } })
   },
 
   handleScanCancelled(jobId) {
     const { scan } = get()
     if (scan.jobId && jobId !== scan.jobId) return
-    set({ scan: { status: 'cancelled', jobId, progress: null, result: null, error: null } })
+    set({ scan: { status: 'cancelled', jobId, progress: null, result: null, error: null, errorKind: null } })
   }
 }))
