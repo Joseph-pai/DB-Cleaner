@@ -8,7 +8,7 @@ type Tab = 'logs' | 'restore'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-export function HistoryView(): ReactElement {
+export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElement {
   const [tab, setTab] = useState<Tab>('logs')
   const [logs, setLogs] = useState<OperationLogEntry[]>([])
   const [candidates, setCandidates] = useState<RestoreCandidate[]>([])
@@ -38,8 +38,9 @@ export function HistoryView(): ReactElement {
   }, [])
 
   useEffect(() => {
+    if (hidden) return
     void load()
-  }, [load])
+  }, [hidden, load])
 
   const runRestore = async (id: string, targetDirectory?: string) => {
     setBusyId(id)
@@ -89,7 +90,7 @@ export function HistoryView(): ReactElement {
   const restorableCount = candidates.filter((candidate) => candidate.available).length
 
   return (
-    <section className="view">
+    <section className="view" hidden={hidden}>
       <div className="view-head">
         <div>
           <div className="eyebrow">安全紀錄</div>

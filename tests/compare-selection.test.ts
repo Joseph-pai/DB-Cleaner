@@ -48,6 +48,16 @@ describe('validateCompareSelection', () => {
     expect(blocked.selectedBytes).toBe(100)
   })
 
+  it('未勾選清理的群組不需要先指定主要保留', () => {
+    const groups = [group('g1', [item('/a', 'a'), item('/b', 'b')]), group('g2', [item('/c', 'c'), item('/d', 'd')])]
+
+    const result = validateCompareSelection(groups, { g1: '/a' }, ['/b'])
+
+    expect(result.valid).toBe(true)
+    expect(result.invalidGroups).toEqual([])
+    expect(result.selectedBytes).toBe(100)
+  })
+
   it('選取父資料夾時，子項目也視為會被清理', () => {
     const parent = item('/parent', 'parent', true)
     parent.members = [{ relativePath: 'child/file.txt', size: 100, hash: 'hash', physicalId: 'child' }]

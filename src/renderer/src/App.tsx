@@ -804,7 +804,7 @@ export default function App(): ReactElement {
   const currentName = crumbs.length > 0 ? crumbs[crumbs.length - 1].label : cwd
   const workspaceClass = [
     'workspace',
-    layout.leftCollapsed ? 'left-collapsed' : '',
+    layout.leftCollapsed || mode !== 'browse' ? 'left-collapsed' : '',
     layout.rightCollapsed ? 'right-collapsed' : ''
   ]
     .filter(Boolean)
@@ -906,12 +906,9 @@ export default function App(): ReactElement {
         />
 
         <main className="main-pane">
-          {mode === 'history' ? (
-            <HistoryView />
-          ) : mode === 'compare' ? (
-            <CompareView />
-          ) : (
-          <section className="view">
+          <HistoryView hidden={mode !== 'history'} />
+          <CompareView hidden={mode !== 'compare'} />
+          <section className="view" hidden={mode !== 'browse'}>
             <div className="view-head">
               <div style={{ minWidth: 0 }}>
                 <div className="eyebrow">{t('folderBrowseEyebrow')}</div>
@@ -1067,7 +1064,6 @@ export default function App(): ReactElement {
               <FileTable onPlay={playAudio} />
             )}
           </section>
-          )}
         </main>
 
         <div

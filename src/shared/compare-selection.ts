@@ -35,10 +35,15 @@ export function validateCompareSelection(
   const invalidGroups = new Set<string>()
   for (const group of groups) {
     const keep = keeps[group.id]
+    const groupSelected = group.items.filter((item) => effectivelySelected(item))
+    // 只有被勾選清理的群組才需要檢查保留；未勾選的群組可先略過
+    if (groupSelected.length === 0) continue
     if (!keep || !group.items.some((item) => item.path === keep)) {
       invalidGroups.add(group.id)
       errors.push(`群組 ${group.id} 尚未手動指定主要保留`)
-    } else if (effectivelySelected(group.items.find((item) => item.path === keep)!)) {
+      continue
+    }
+    if (effectivelySelected(group.items.find((item) => item.path === keep)!)) {
       invalidGroups.add(group.id)
       errors.push(`群組 ${group.id} 的主要保留不可清理`)
     }

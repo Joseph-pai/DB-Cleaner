@@ -189,7 +189,7 @@ function GroupCard({
   )
 }
 
-export function CompareView(): ReactElement {
+export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElement {
   const cwd = useAppStore((state) => state.cwd)
   const devices = useAppStore((state) => state.devices)
   const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
@@ -219,6 +219,14 @@ export function CompareView(): ReactElement {
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const jobRef = useRef<string | null>(null)
+  /** 只在第一次取得目前資料夾時預填來源，之後不覆蓋使用者選擇 */
+  const seededRef = useRef(Boolean(cwd))
+
+  useEffect(() => {
+    if (seededRef.current || !cwd) return
+    seededRef.current = true
+    setSourceSelection([{ path: cwd, isDirectory: true }])
+  }, [cwd])
 
   useEffect(() => {
     const offProgress = window.api.onCompareProgress((payload) => {
@@ -289,12 +297,7 @@ export function CompareView(): ReactElement {
         }),
     [groups, groupKind, typeFilter, scanReference]
   )
-  const blockReason =
-    selected.length === 0
-      ? '每組先選主要保留，再勾選要清理的其他份'
-      : groups.some((group) => !keeps[group.id])
-        ? '請先為每個群組選擇「主要保留」'
-        : validation.errors[0] ?? ''
+  const blockReason = selected.length === 0 ? '勾選要清理的項目後即可執行' : validation.errors[0] ?? ''
 
   const start = async () => {
     if (scopePaths.length === 0) {
@@ -343,7 +346,7 @@ export function CompareView(): ReactElement {
   }
 
   return (
-    <section className="view compare-view">
+    <section className="view compare-view" hidden={hidden}>
       <div className="view-head compare-heading">
         <div>
           <div className="eyebrow">重複檔案比對</div>
