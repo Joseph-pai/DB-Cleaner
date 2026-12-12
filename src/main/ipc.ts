@@ -16,10 +16,12 @@ import type {
   RestoreConflict,
   RestoreConflictCheck,
   ScanRequest,
+  SearchRequest,
   SkippedItem
 } from '../shared/types'
 import { fileExtension } from '../shared/format'
 import { findProtected } from '../shared/protection'
+import { DEFAULT_EXCLUSIONS } from '../shared/exclusions'
 import { ensureAuthorized, ensureMutable } from './authorization'
 import { listDevices } from './devices'
 import {
@@ -45,6 +47,7 @@ import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
+import { searchByName } from './search-engine'
 import { registerMediaIpc } from './media'
 
 async function readDirectory(target: string, includeHidden = true): Promise<ReadDirResult> {
@@ -252,6 +255,9 @@ async function findLogEntry(id: unknown): Promise<OperationLogEntry> {
   if (!entry) throw new Error('找不到這筆紀錄')
   return entry
 }
+
+/** 每個視窗的遞迴搜尋取消旗標 */
+const searchTokens = new Map<number, { cancelled: boolean }>()
 
 export function registerIpc(): void {
   registerMediaIpc()
@@ -630,6 +636,31 @@ export function registerIpc(): void {
   ipcMain.handle('scan:cancel', (_event, jobId: unknown) => {
     if (typeof jobId !== 'string') return false
     return cancelScan(jobId)
+  })
+
+  ipcMain.handle('fs:search', async (event, request: SearchRequest) => {
+    const root = await ensureAuthorized(String(request?.root ?? ''))
+    // 同一視窗只保留一次搜尋，新的搜尋會取消前一次
+    const previous = searchTokens.get(event.sender.id)
+    if (previous) previous.cancelled = true
+    const token = { cancelled: false }
+    searchTokens.set(event.sender.id, token)
+    try {
+      const exclusions = (await loadSettings()).useDefaultExclusions ? DEFAULT_EXCLUSIONS : []
+      return await searchByName(root, String(request?.query ?? ''), {
+        excludeNames: exclusions,
+        includeHidden: Boolean(request?.includeHidden),
+        maxResults: Number(request?.maxResults) || 300,
+        shouldCancel: () => token.cancelled
+      })
+    } finally {
+      if (searchTokens.get(event.sender.id) === token) searchTokens.delete(event.sender.id)
+    }
+  })
+
+  ipcMain.handle('fs:cancel-search', (event) => {
+    const token = searchTokens.get(event.sender.id)
+    if (token) token.cancelled = true
   })
 }
 

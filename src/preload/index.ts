@@ -20,7 +20,9 @@ import type {
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
-  ScanResult
+  ScanResult,
+  SearchRequest,
+  SearchResponse
 } from '../shared/types'
 
 type Unsubscribe = () => void
@@ -73,6 +75,8 @@ const api = {
   openSystemTrash: (devicePath?: string) => ipcRenderer.invoke('history:open-trash', devicePath) as Promise<string>,
   startScan: (request: ScanRequest) => ipcRenderer.invoke('scan:start', request) as Promise<string>,
   cancelScan: (jobId: string) => ipcRenderer.invoke('scan:cancel', jobId) as Promise<boolean>,
+  searchByName: (request: SearchRequest) => ipcRenderer.invoke('fs:search', request) as Promise<SearchResponse>,
+  cancelSearch: () => ipcRenderer.invoke('fs:cancel-search') as Promise<void>,
   onScanProgress: (callback: (progress: ScanProgress) => void) => subscribe('scan:progress', callback),
   onScanDone: (callback: (result: ScanResult) => void) => subscribe('scan:done', callback),
   onScanCancelled: (callback: (jobId: string) => void) => subscribe('scan:cancelled', callback),

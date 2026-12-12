@@ -208,6 +208,16 @@ function matchesNameQuery(name: string, query: string): boolean {
   return needle.length === 0 || name.toLowerCase().includes(needle)
 }
 
+/** 顯示相對於搜尋根目錄的上層路徑（根目錄本身顯示 .） */
+function parentLabel(path: string, root: string): string {
+  const index = path.lastIndexOf('/')
+  const parent = index > 0 ? path.slice(0, index) : path
+  if (!root) return parent
+  if (parent === root) return '.'
+  const prefix = root.endsWith('/') ? root : `${root}/`
+  return parent.startsWith(prefix) ? parent.slice(prefix.length) || '.' : parent
+}
+
 function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactElement {
   const entries = useAppStore((state) => state.entries)
   const sort = useAppStore((state) => state.sort)
@@ -217,18 +227,22 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const nameQuery = useAppStore((state) => state.nameQuery)
+  const deepSearch = useAppStore((state) => state.deepSearch)
+  const cwd = useAppStore((state) => state.cwd)
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
   const { t } = useI18n()
   const lastIndexRef = useRef<number | null>(null)
 
+  const listEntries = deepSearch.active && nameQuery.trim() ? deepSearch.items : entries
+  const deepActive = deepSearch.active && nameQuery.trim().length > 0
   const sorted = useMemo(
     () =>
-      sortEntries(entries, sort.key, sort.order).filter(
+      sortEntries(listEntries, sort.key, sort.order).filter(
         (entry) => matchesKind(entry.name, entry.isDirectory, kindFilter) && matchesNameQuery(entry.name, nameQuery)
       ),
-    [entries, sort, kindFilter, nameQuery]
+    [listEntries, sort, kindFilter, nameQuery]
   )
   const allSelected = sorted.length > 0 && sorted.every((entry) => selection.includes(entry.path))
 
@@ -243,21 +257,22 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
     </th>
   )
 
-  if (loading) {
+  if (loading || (deepActive && deepSearch.running && sorted.length === 0)) {
     return (
       <div className="empty-state">
         <Icon name="refresh" />
-        <strong>{t('readingDirectory')}</strong>
+        <strong>{t(deepActive ? 'searchingSubfolders' : 'readingDirectory')}</strong>
       </div>
     )
   }
 
   if (sorted.length === 0) {
+    const filtered = deepActive || (listEntries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== ''))
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItems') : t('folderEmpty')}</strong>
-        <span>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
+        <strong>{t(filtered ? 'noFilteredItems' : 'folderEmpty')}</strong>
+        <span>{t(filtered ? 'noFilteredItemsHint' : 'folderEmptyHint')}</span>
       </div>
     )
   }
@@ -333,6 +348,9 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
                       <Icon name={icon.name} />
                     </span>
                     <span title={entry.path}>{entry.name}</span>
+                    {deepActive ? (
+                      <span className="file-location">{parentLabel(entry.path, cwd)}</span>
+                    ) : null}
                     {hidden || protectedPath || unsupported ? (
                       <span className="file-badges">
                         {hidden ? <span className="badge gray">{t('badgeHidden')}</span> : null}
@@ -369,25 +387,35 @@ function FileGrid({
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const nameQuery = useAppStore((state) => state.nameQuery)
+  const deepSearch = useAppStore((state) => state.deepSearch)
+  const cwd = useAppStore((state) => state.cwd)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
   const { t } = useI18n()
+  const listEntries = deepSearch.active && nameQuery.trim() ? deepSearch.items : entries
+  const deepActive = deepSearch.active && nameQuery.trim().length > 0
   const sorted = useMemo(
     () =>
-      sortEntries(entries, sort.key, sort.order).filter(
+      sortEntries(listEntries, sort.key, sort.order).filter(
         (entry) => matchesKind(entry.name, entry.isDirectory, kindFilter) && matchesNameQuery(entry.name, nameQuery)
       ),
-    [entries, sort, kindFilter, nameQuery]
+    [listEntries, sort, kindFilter, nameQuery]
   )
 
-  if (loading) {
-    return <div className="empty-state"><Icon name="refresh" /><strong>{t('readingDirectory')}</strong></div>
+  if (loading || (deepSearch.active && deepSearch.running && sorted.length === 0)) {
+    return (
+      <div className="empty-state">
+        <Icon name="refresh" />
+        <strong>{t(deepSearch.active ? 'searchingSubfolders' : 'readingDirectory')}</strong>
+      </div>
+    )
   }
   if (sorted.length === 0) {
+    const filtered = deepSearch.active || (listEntries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== ''))
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItems') : t('folderEmpty')}</strong>
-        <span>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
+        <strong>{t(filtered ? 'noFilteredItems' : 'folderEmpty')}</strong>
+        <span>{t(filtered ? 'noFilteredItemsHint' : 'folderEmptyHint')}</span>
       </div>
     )
   }
@@ -438,6 +466,7 @@ function FileGrid({
                 )}
               </div>
               <strong className="grid-name">{entry.name}</strong>
+              {deepActive ? <span className="file-location">{parentLabel(entry.path, cwd)}</span> : null}
               <span className="grid-meta">{formatBytes(size)} · {entryTypeLabel(t, entry)}</span>
             </div>
           )
@@ -773,6 +802,17 @@ export default function App(): ReactElement {
   const saveSettings = useAppStore((state) => state.saveSettings)
   const nameQuery = useAppStore((state) => state.nameQuery)
   const setNameQuery = useAppStore((state) => state.setNameQuery)
+  const deepSearch = useAppStore((state) => state.deepSearch)
+  const setDeepSearch = useAppStore((state) => state.setDeepSearch)
+  const runDeepSearch = useAppStore((state) => state.runDeepSearch)
+  const cancelDeepSearch = useAppStore((state) => state.cancelDeepSearch)
+
+  // 遞迴搜尋：關鍵字或目錄變更後延遲執行，避免每輸入一個字就掃描
+  useEffect(() => {
+    if (!deepSearch.active) return
+    const timer = window.setTimeout(() => void runDeepSearch(), 300)
+    return () => window.clearTimeout(timer)
+  }, [deepSearch.active, nameQuery, cwd, runDeepSearch])
   const { t } = useI18n()
   const {
     init,
@@ -1146,6 +1186,22 @@ export default function App(): ReactElement {
                   </button>
                 ) : null}
               </div>
+              <label className="search-deep">
+                <input
+                  type="checkbox"
+                  checked={deepSearch.active}
+                  onChange={(event) => setDeepSearch(event.target.checked)}
+                />
+                {t('searchDeep')}
+              </label>
+              {deepSearch.active && deepSearch.running ? (
+                <button className="btn small" onClick={() => void cancelDeepSearch()}>
+                  {t('cancel')}
+                </button>
+              ) : null}
+              {deepSearch.active && deepSearch.truncated ? (
+                <span className="badge amber">{t('searchTruncated', { count: deepSearch.items.length })}</span>
+              ) : null}
               <span className="toolbar-sep" />
               <button
                 className="btn soft"

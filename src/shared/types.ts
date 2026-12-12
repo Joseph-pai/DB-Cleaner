@@ -23,6 +23,19 @@ export interface FileEntry {
   ext: string
 }
 
+export interface SearchRequest {
+  root: string
+  query: string
+  includeHidden?: boolean
+  maxResults?: number
+}
+
+export interface SearchResponse {
+  items: FileEntry[]
+  truncated: boolean
+  cancelled: boolean
+}
+
 export type SkipReason = 'permission' | 'missing' | 'offline' | 'excluded' | 'error'
 
 export interface SkippedItem {

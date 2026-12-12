@@ -19,7 +19,9 @@ import type {
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
-  ScanResult
+  ScanResult,
+  SearchRequest,
+  SearchResponse
 } from '../shared/types'
 
 export interface DbCleanerApi {
@@ -48,6 +50,8 @@ export interface DbCleanerApi {
   openSystemTrash: (devicePath?: string) => Promise<string>
   startScan: (request: ScanRequest) => Promise<string>
   cancelScan: (jobId: string) => Promise<boolean>
+  searchByName: (request: SearchRequest) => Promise<SearchResponse>
+  cancelSearch: () => Promise<void>
   onScanProgress: (callback: (progress: ScanProgress) => void) => () => void
   onScanDone: (callback: (result: ScanResult) => void) => () => void
   onScanCancelled: (callback: (jobId: string) => void) => () => void

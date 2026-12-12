@@ -39,6 +39,8 @@ interface AppState {
   kindFilter: FileKind | 'all'
   /** 依名稱搜尋目前資料夾的關鍵字 */
   nameQuery: string
+  /** 包含子資料夾的遞迴搜尋結果 */
+  deepSearch: { active: boolean; running: boolean; items: FileEntry[]; truncated: boolean }
   folderSizes: Record<string, number>
   scan: ScanState
   /** 由瀏覽頁「搜尋重複」帶入的單檔參考請求 */
@@ -63,6 +65,9 @@ interface AppState {
   setShowSystemFiles: (visible: boolean) => void
   setKindFilter: (kind: FileKind | 'all') => void
   setNameQuery: (query: string) => void
+  setDeepSearch: (active: boolean) => void
+  runDeepSearch: () => Promise<void>
+  cancelDeepSearch: () => Promise<void>
   startScan: (path?: string) => Promise<void>
   cancelScan: () => Promise<void>
   handleScanProgress: (progress: ScanProgress) => void
@@ -98,6 +103,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showSystemFiles: false,
   kindFilter: 'all',
   nameQuery: '',
+  deepSearch: { active: false, running: false, items: [], truncated: false },
   folderSizes: {},
   scan: { status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null },
   compareRequest: null,
@@ -146,7 +152,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async openDir(path) {
-    set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null, nameQuery: '' })
+    set({
+      cwd: path,
+      loadingDir: true,
+      dirError: null,
+      selection: [],
+      activeEntry: null,
+      nameQuery: '',
+      deepSearch: { active: false, running: false, items: [], truncated: false }
+    })
     try {
       const result = await window.api.readDir(path, get().showHidden)
       const entries = get().showSystemFiles
@@ -255,6 +269,46 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setNameQuery(query) {
     set({ nameQuery: query })
+  },
+
+  setDeepSearch(active) {
+    if (!active) {
+      void window.api.cancelSearch()
+      set({ deepSearch: { active: false, running: false, items: [], truncated: false } })
+      return
+    }
+    set((state) => ({ deepSearch: { ...state.deepSearch, active: true } }))
+  },
+
+  async runDeepSearch() {
+    const { cwd, nameQuery, showHidden, deepSearch } = get()
+    if (!deepSearch.active) return
+    const query = nameQuery.trim()
+    if (!cwd || query.length === 0) {
+      set((state) => ({ deepSearch: { ...state.deepSearch, running: false, items: [], truncated: false } }))
+      return
+    }
+    set((state) => ({ deepSearch: { ...state.deepSearch, running: true } }))
+    try {
+      const result = await window.api.searchByName({ root: cwd, query, includeHidden: showHidden })
+      const latest = get()
+      // 只套用仍與目前條件相符的結果
+      if (!latest.deepSearch.active || latest.cwd !== cwd || latest.nameQuery.trim() !== query || result.cancelled) {
+        return
+      }
+      set((state) => ({
+        deepSearch: { ...state.deepSearch, running: false, items: result.items, truncated: result.truncated }
+      }))
+    } catch {
+      if (get().deepSearch.active) {
+        set((state) => ({ deepSearch: { ...state.deepSearch, running: false, items: [], truncated: false } }))
+      }
+    }
+  },
+
+  async cancelDeepSearch() {
+    await window.api.cancelSearch()
+    set((state) => ({ deepSearch: { ...state.deepSearch, running: false } }))
   },
 
   async startScan(path) {
