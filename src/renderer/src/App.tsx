@@ -755,6 +755,8 @@ export default function App(): ReactElement {
   const showSystemFiles = useAppStore((state) => state.showSystemFiles)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const autoplayAudio = useAppStore((state) => state.settings.autoplayAudio)
+  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const saveSettings = useAppStore((state) => state.saveSettings)
   const { t } = useI18n()
   const {
     init,
@@ -907,6 +909,17 @@ export default function App(): ReactElement {
     selection.length > 0 ? entries.filter((entry) => selection.includes(entry.path)) : activeEntry ? [activeEntry] : []
   const operationEntriesRef = useRef<FileEntry[]>([])
   operationEntriesRef.current = operationEntries
+
+  /** 將目前選取項目加入保護清單（不重複加入） */
+  const protectSelection = async () => {
+    const additions = operationEntries.map((entry) => entry.path).filter((path) => !protectedPaths.includes(path))
+    if (additions.length === 0) return
+    try {
+      await saveSettings({ protectedPaths: [...protectedPaths, ...additions] })
+    } catch {
+      // 設定儲存失敗不影響瀏覽操作
+    }
+  }
   const activeEntryRef = useRef<FileEntry | null>(null)
   activeEntryRef.current = activeEntry
   const playAudioRef = useRef(playAudio)
@@ -1092,6 +1105,15 @@ export default function App(): ReactElement {
               >
                 <Icon name="trash" className="sm" />
                 {t('deleteAction')}
+              </button>
+              <button
+                className="btn"
+                disabled={operationEntries.length === 0}
+                onClick={() => void protectSelection()}
+                title={t('protectAction')}
+              >
+                <Icon name="shield" className="sm" />
+                {t('protectAction')}
               </button>
               <span className="toolbar-sep" />
               <button

@@ -275,6 +275,25 @@ describe('compareRoots 來源與目標', () => {
   })
 })
 
+describe('compareRoots 保護清單', () => {
+  it('保護路徑整個子樹都不參與比對', async () => {
+    const first = join(root, 'one')
+    const second = join(root, 'two')
+    const keep = join(root, 'keep')
+    await mkdir(first)
+    await mkdir(second)
+    await mkdir(keep)
+    await writeFile(join(first, 'a.txt'), 'same-content')
+    await writeFile(join(second, 'a.txt'), 'same-content')
+    await writeFile(join(keep, 'a.txt'), 'same-content')
+
+    const result = await compareRoots([root], { includeFolders: false, protectedPaths: [keep] })
+
+    const paths = result.groups.flatMap((group) => group.items.map((item) => item.path))
+    expect(paths.sort()).toEqual([join(first, 'a.txt'), join(second, 'a.txt')].sort())
+  })
+})
+
 describe('compareRoots 取消', () => {
   it('資料夾階段統計未納入內容時仍可取消', async () => {
     const first = join(root, 'ea', 'dup')

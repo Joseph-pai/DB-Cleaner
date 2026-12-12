@@ -39,6 +39,20 @@ export function SettingsModal({
     void saveSettings({ language }).catch((cause: Error) => setError(cause.message))
   }
 
+  const addProtectedFolder = async () => {
+    const directory = await window.api.chooseDirectory()
+    if (!directory) return
+    setDraft((current) =>
+      current.protectedPaths.includes(directory)
+        ? current
+        : { ...current, protectedPaths: [...current.protectedPaths, directory] }
+    )
+  }
+
+  const removeProtected = (path: string) => {
+    setDraft((current) => ({ ...current, protectedPaths: current.protectedPaths.filter((item) => item !== path) }))
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card settings-card" onClick={(event) => event.stopPropagation()}>
@@ -106,6 +120,30 @@ export function SettingsModal({
             checked={draft.useDefaultExclusions}
             onChange={(event) => setDraft((current) => ({ ...current, useDefaultExclusions: event.target.checked }))}
           />
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <strong>{t('settingsProtectedTitle')}</strong>
+            <small>{t('settingsProtectedHelp')}</small>
+          </div>
+          <button className="btn small" onClick={() => void addProtectedFolder()}>
+            {t('settingsProtectedAdd')}
+          </button>
+        </div>
+        <div className="protected-list">
+          {draft.protectedPaths.length === 0 ? (
+            <small className="empty-hint">{t('settingsProtectedEmpty')}</small>
+          ) : (
+            draft.protectedPaths.map((path) => (
+              <div className="protected-item" key={path}>
+                <span title={path}>{path}</span>
+                <button className="btn small" onClick={() => removeProtected(path)}>
+                  {t('settingsProtectedRemove')}
+                </button>
+              </div>
+            ))
+          )}
         </div>
 
         <div className="settings-row">

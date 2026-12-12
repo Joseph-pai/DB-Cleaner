@@ -13,6 +13,7 @@ import type {
   SkippedItem
 } from '../shared/types'
 import { DEFAULT_EXCLUSIONS, isExcluded } from '../shared/exclusions'
+import { isProtected } from '../shared/protection'
 import { normalizePath, removeNestedPaths } from './path-guard'
 
 const QUICK_BYTES = 64 * 1024
@@ -228,6 +229,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const strict = options.strict ?? false
   const sameFolderName = options.sameFolderName ?? true
   const exclusions = options.exclusions ?? DEFAULT_EXCLUSIONS
+  const protectedPaths = options.protectedPaths ?? []
+  const protectedPath = (path: string): boolean => protectedPaths.length > 0 && isProtected(path, protectedPaths)
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
   const cache = await loadCache(options.cachePath)
   const skipped: SkippedItem[] = []
@@ -350,6 +353,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         if (!includeHidden && dirent.name.startsWith('.')) return null
         if (isExcluded(dirent.name, exclusions) || dirent.isSymbolicLink()) return null
         const path = join(directory, dirent.name)
+        if (protectedPath(path)) return null
         if (foreign.has(path)) return null
         try {
           if (dirent.isDirectory()) {
@@ -382,6 +386,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
 
     for (const root of roots) {
       checkCancel()
+      if (protectedPath(root)) continue
       const side = rootSides.get(root) ?? 'source'
       try {
         const info = await stat(root)
@@ -586,6 +591,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           for (const dirent of dirents) {
             checkCancel()
             const path = join(directory, dirent.name)
+            if (protectedPath(path)) continue
             if (dirent.isSymbolicLink()) {
               files += 1
               continue
@@ -611,6 +617,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           for (const dirent of dirents) {
             checkCancel()
             const path = join(directory, dirent.name)
+            if (protectedPath(path)) continue
             const hidden = !includeHidden && dirent.name.startsWith('.')
             const excluded = isExcluded(dirent.name, exclusions)
             if (dirent.isSymbolicLink()) {

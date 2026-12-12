@@ -247,6 +247,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const { t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
+  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
   /** 只在第一次取得目前資料夾時預填來源，之後不覆蓋使用者選擇 */
   const seededRef = useRef(Boolean(cwd))
 
@@ -570,6 +571,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         <div className="notice">
           {t('compareExcludedSources', { list: result.excludedSources.join(t('reasonsSeparator')) })}
         </div>
+      ) : null}
+      {result && protectedPaths.length > 0 ? (
+        <div className="notice">{t('compareProtectedNotice', { count: protectedPaths.length })}</div>
       ) : null}
 
       {status === 'running' ? (

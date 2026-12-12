@@ -12,6 +12,8 @@ export interface AppSettings {
   language: Locale
   /** 比對篩選使用的自訂副檔名（不含點、小寫） */
   customFileTypes: string[]
+  /** 受保護的資料夾或檔案：不可刪除、移動，也不參與比對 */
+  protectedPaths: string[]
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -19,8 +21,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   useDefaultExclusions: true,
   autoplayAudio: true,
   language: 'zh-TW',
-  customFileTypes: []
+  customFileTypes: [],
+  protectedPaths: []
 }
+
+/** 保護清單最多保留的路徑數量 */
+export const MAX_PROTECTED_PATHS = 200
 
 function booleanOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback
@@ -48,6 +54,23 @@ export function sanitizeSettings(input: Partial<AppSettings> | null | undefined)
     useDefaultExclusions: booleanOr(input?.useDefaultExclusions, DEFAULT_SETTINGS.useDefaultExclusions),
     autoplayAudio: booleanOr(input?.autoplayAudio, DEFAULT_SETTINGS.autoplayAudio),
     language: isLocale(input?.language) ? input.language : DEFAULT_SETTINGS.language,
-    customFileTypes: sanitizeCustomTypes(input?.customFileTypes)
+    customFileTypes: sanitizeCustomTypes(input?.customFileTypes),
+    protectedPaths: sanitizeProtectedPaths(input?.protectedPaths)
   }
+}
+
+function sanitizeProtectedPaths(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const paths: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    const absolute = trimmed.startsWith('/') || /^[a-zA-Z]:[\\/]/.test(trimmed)
+    if (!trimmed || !absolute) continue
+    const normalized = trimmed.length > 1 ? trimmed.replace(/[\\/]+$/, '') : trimmed
+    if (paths.some((path) => path.toLowerCase() === normalized.toLowerCase())) continue
+    paths.push(normalized)
+    if (paths.length >= MAX_PROTECTED_PATHS) break
+  }
+  return paths
 }

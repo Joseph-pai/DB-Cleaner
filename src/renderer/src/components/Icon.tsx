@@ -94,7 +94,8 @@ const paths: Record<string, ReactNode> = {
   ),
   collapseUp: <path d="M6 15l6-6 6 6" />,
   collapseDown: <path d="M6 9l6 6 6-6" />,
-  check: <path d="M5 13l4 4L19 7" />
+  check: <path d="M5 13l4 4L19 7" />,
+  shield: <path d="M12 3l7 3v6c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6l7-3z" />
 }
 
 export type IconName = keyof typeof paths

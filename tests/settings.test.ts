@@ -37,4 +37,12 @@ describe('sanitizeSettings', () => {
     const many = Array.from({ length: 20 }, (_, index) => `t${index}`)
     expect(sanitizeSettings({ customFileTypes: many }).customFileTypes).toHaveLength(12)
   })
+
+  it('保護清單只保留絕對路徑、去重並去除結尾分隔符', () => {
+    const settings = sanitizeSettings({
+      protectedPaths: ['/Users/me/Keep/', '/Users/me/Keep', 'relative/path', 42 as never, 'C:\\Data\\']
+    })
+    expect(settings.protectedPaths).toEqual(['/Users/me/Keep', 'C:\\Data'])
+    expect(sanitizeSettings(null).protectedPaths).toEqual([])
+  })
 })

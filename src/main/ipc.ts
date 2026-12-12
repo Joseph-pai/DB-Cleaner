@@ -19,6 +19,7 @@ import type {
   SkippedItem
 } from '../shared/types'
 import { fileExtension } from '../shared/format'
+import { findProtected } from '../shared/protection'
 import { ensureAuthorized, ensureMutable } from './authorization'
 import { listDevices } from './devices'
 import {
@@ -104,6 +105,16 @@ async function deviceForPath(target: string) {
   return devices
     .filter((device) => isPathWithin(device.path, target))
     .sort((a, b) => b.path.length - a.path.length)[0]
+}
+
+/** 保護清單內的項目（含其子項目與其上層）不可刪除或移動 */
+async function assertNotProtected(paths: string[]): Promise<void> {
+  const { protectedPaths } = await loadSettings()
+  if (protectedPaths.length === 0) return
+  const blocked = paths.filter((path) => findProtected(path, protectedPaths) !== null)
+  if (blocked.length > 0) {
+    throw new Error(`受保護的項目不可刪除或移動：${blocked.slice(0, 3).join('、')}`)
+  }
 }
 
 function makeLog(
@@ -396,6 +407,7 @@ export function registerIpc(): void {
     const destination = await ensureMutable(request.destination)
     const sources = removeNestedPaths(request.sources)
     for (const source of sources) await ensureMutable(source)
+    await assertNotProtected(sources)
     await verifyOperationGuard(request.guard, sources)
 
     const sizes = new Map(await Promise.all(sources.map(async (source) => [source, await itemSize(source)] as const)))
@@ -422,6 +434,7 @@ export function registerIpc(): void {
     const batchId = randomUUID()
     const paths = removeNestedPaths(request.paths)
     for (const path of paths) await ensureMutable(path)
+    await assertNotProtected(paths)
     await verifyOperationGuard(request.guard, paths)
 
     const results: OperationItemResult[] = []
@@ -577,6 +590,7 @@ export function registerIpc(): void {
         sources,
         sourceRoots,
         targetRoots,
+        protectedPaths: (await loadSettings()).protectedPaths,
         exclusions: Array.isArray(request.exclusions) ? request.exclusions : [],
         includeHidden: Boolean(request.includeHidden),
         includeFiles: Boolean(request.includeFiles),

@@ -188,6 +188,8 @@ export interface CompareRequest {
   sourceRoots?: string[]
   /** 目標側根路徑；留空表示在來源內自我比對 */
   targetRoots?: string[]
+  /** 保護清單：這些路徑不參與比對 */
+  protectedPaths?: string[]
   exclusions: string[]
   includeHidden: boolean
   includeFiles: boolean
