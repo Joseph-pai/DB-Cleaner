@@ -37,6 +37,8 @@ interface AppState {
   showHidden: boolean
   showSystemFiles: boolean
   kindFilter: FileKind | 'all'
+  /** 依名稱搜尋目前資料夾的關鍵字 */
+  nameQuery: string
   folderSizes: Record<string, number>
   scan: ScanState
   /** 由瀏覽頁「搜尋重複」帶入的單檔參考請求 */
@@ -60,6 +62,7 @@ interface AppState {
   setShowHidden: (visible: boolean) => void
   setShowSystemFiles: (visible: boolean) => void
   setKindFilter: (kind: FileKind | 'all') => void
+  setNameQuery: (query: string) => void
   startScan: (path?: string) => Promise<void>
   cancelScan: () => Promise<void>
   handleScanProgress: (progress: ScanProgress) => void
@@ -94,6 +97,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   showHidden: false,
   showSystemFiles: false,
   kindFilter: 'all',
+  nameQuery: '',
   folderSizes: {},
   scan: { status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null },
   compareRequest: null,
@@ -142,7 +146,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async openDir(path) {
-    set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null })
+    set({ cwd: path, loadingDir: true, dirError: null, selection: [], activeEntry: null, nameQuery: '' })
     try {
       const result = await window.api.readDir(path, get().showHidden)
       const entries = get().showSystemFiles
@@ -210,9 +214,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   selectAllVisible() {
-    const { entries, sort, kindFilter } = get()
-    const visible = sortEntries(entries, sort.key, sort.order).filter((entry) =>
-      matchesKind(entry.name, entry.isDirectory, kindFilter)
+    const { entries, sort, kindFilter, nameQuery } = get()
+    const needle = nameQuery.trim().toLowerCase()
+    const visible = sortEntries(entries, sort.key, sort.order).filter(
+      (entry) =>
+        matchesKind(entry.name, entry.isDirectory, kindFilter) &&
+        (needle.length === 0 || entry.name.toLowerCase().includes(needle))
     )
     set({ selection: visible.map((entry) => entry.path) })
   },
@@ -244,6 +251,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setKindFilter(kind) {
     set({ kindFilter: kind, selection: [] })
+  },
+
+  setNameQuery(query) {
+    set({ nameQuery: query })
   },
 
   async startScan(path) {

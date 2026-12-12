@@ -202,6 +202,12 @@ function DeviceTree(): ReactElement {
   )
 }
 
+/** 依名稱搜尋目前資料夾：不分大小寫、支援部分符合 */
+function matchesNameQuery(name: string, query: string): boolean {
+  const needle = query.trim().toLowerCase()
+  return needle.length === 0 || name.toLowerCase().includes(needle)
+}
+
 function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactElement {
   const entries = useAppStore((state) => state.entries)
   const sort = useAppStore((state) => state.sort)
@@ -210,6 +216,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
+  const nameQuery = useAppStore((state) => state.nameQuery)
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
@@ -217,8 +224,11 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const lastIndexRef = useRef<number | null>(null)
 
   const sorted = useMemo(
-    () => sortEntries(entries, sort.key, sort.order).filter((entry) => matchesKind(entry.name, entry.isDirectory, kindFilter)),
-    [entries, sort, kindFilter]
+    () =>
+      sortEntries(entries, sort.key, sort.order).filter(
+        (entry) => matchesKind(entry.name, entry.isDirectory, kindFilter) && matchesNameQuery(entry.name, nameQuery)
+      ),
+    [entries, sort, kindFilter, nameQuery]
   )
   const allSelected = sorted.length > 0 && sorted.every((entry) => selection.includes(entry.path))
 
@@ -246,8 +256,8 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItems') : t('folderEmpty')}</strong>
-        <span>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
+        <strong>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItems') : t('folderEmpty')}</strong>
+        <span>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
       </div>
     )
   }
@@ -358,11 +368,15 @@ function FileGrid({
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
+  const nameQuery = useAppStore((state) => state.nameQuery)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
   const { t } = useI18n()
   const sorted = useMemo(
-    () => sortEntries(entries, sort.key, sort.order).filter((entry) => matchesKind(entry.name, entry.isDirectory, kindFilter)),
-    [entries, sort, kindFilter]
+    () =>
+      sortEntries(entries, sort.key, sort.order).filter(
+        (entry) => matchesKind(entry.name, entry.isDirectory, kindFilter) && matchesNameQuery(entry.name, nameQuery)
+      ),
+    [entries, sort, kindFilter, nameQuery]
   )
 
   if (loading) {
@@ -372,8 +386,8 @@ function FileGrid({
     return (
       <div className="empty-state">
         <Icon name="folder" />
-        <strong>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItems') : t('folderEmpty')}</strong>
-        <span>{entries.length > 0 && kindFilter !== 'all' ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
+        <strong>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItems') : t('folderEmpty')}</strong>
+        <span>{entries.length > 0 && (kindFilter !== 'all' || nameQuery.trim() !== '') ? t('noFilteredItemsHint') : t('folderEmptyHint')}</span>
       </div>
     )
   }
@@ -757,6 +771,8 @@ export default function App(): ReactElement {
   const autoplayAudio = useAppStore((state) => state.settings.autoplayAudio)
   const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
   const saveSettings = useAppStore((state) => state.saveSettings)
+  const nameQuery = useAppStore((state) => state.nameQuery)
+  const setNameQuery = useAppStore((state) => state.setNameQuery)
   const { t } = useI18n()
   const {
     init,
@@ -1115,6 +1131,21 @@ export default function App(): ReactElement {
                 <Icon name="shield" className="sm" />
                 {t('protectAction')}
               </button>
+              <span className="toolbar-sep" />
+              <div className="search-box">
+                <input
+                  className="search-input"
+                  value={nameQuery}
+                  onChange={(event) => setNameQuery(event.target.value)}
+                  placeholder={t('searchByName')}
+                  aria-label={t('searchByName')}
+                />
+                {nameQuery ? (
+                  <button className="search-clear" onClick={() => setNameQuery('')} title={t('clear')}>
+                    ×
+                  </button>
+                ) : null}
+              </div>
               <span className="toolbar-sep" />
               <button
                 className="btn soft"
