@@ -812,7 +812,7 @@ export default function App(): ReactElement {
     if (!deepSearch.active) return
     const timer = window.setTimeout(() => void runDeepSearch(), 300)
     return () => window.clearTimeout(timer)
-  }, [deepSearch.active, nameQuery, cwd, runDeepSearch])
+  }, [deepSearch.active, nameQuery, cwd, showHidden, runDeepSearch])
   const { t } = useI18n()
   const {
     init,
