@@ -5,25 +5,66 @@ export interface CompareSelectionEntry {
   isDirectory: boolean
 }
 
+export interface CompareSelection {
+  /** 明確納入的根路徑（含其所有子項目） */
+  includes: CompareSelectionEntry[]
+  /** 明確排除的子路徑（僅在被 includes 涵蓋時生效） */
+  excludes: string[]
+}
+
 export type CompareSelectionState = 'full' | 'partial' | 'none'
 
-/** 勾選狀態：自己或父層被選為 full；只有子項目被選為 partial */
-export function compareSelectionState(selection: CompareSelectionEntry[], path: string): CompareSelectionState {
-  if (selection.some((entry) => isSameOrWithin(entry.path, path))) return 'full'
-  return selection.some((entry) => isSameOrWithin(path, entry.path)) ? 'partial' : 'none'
+export const emptyCompareSelection: CompareSelection = { includes: [], excludes: [] }
+
+/** 節點是否被某個排除路徑涵蓋 */
+function isExcluded(excludes: string[], path: string): boolean {
+  return excludes.some((ex) => isSameOrWithin(ex, path))
 }
 
-/** 勾選／取消勾選；勾選資料夾會取代其下已選的子項目，取消勾選會移除涵蓋它的父層選擇 */
+/** 勾選狀態：自己或父層被 includes 涵蓋且未被排除為 full；只有子項目被 includes 為 partial */
+export function compareSelectionState(selection: CompareSelection, path: string): CompareSelectionState {
+  const { includes, excludes } = selection
+  if (isExcluded(excludes, path)) return 'none'
+  if (includes.some((entry) => isSameOrWithin(entry.path, path))) return 'full'
+  const hasIncludedDescendant = includes.some(
+    (entry) => isSameOrWithin(path, entry.path) && !isExcluded(excludes, entry.path)
+  )
+  return hasIncludedDescendant ? 'partial' : 'none'
+}
+
+/**
+ * 勾選／取消勾選：
+ * - full：若本身在 includes 中則移除；否則加入 excludes（只取消此子樹，其餘仍選取）
+ * - partial/none：加入 includes，並清除其下的 includes 與 excludes
+ */
 export function toggleCompareSelection(
-  selection: CompareSelectionEntry[],
+  selection: CompareSelection,
   path: string,
   isDirectory: boolean
-): CompareSelectionEntry[] {
-  const covering = selection.find((entry) => isSameOrWithin(entry.path, path))
-  if (covering) return selection.filter((entry) => entry !== covering)
-  return [...selection.filter((entry) => !isSameOrWithin(path, entry.path)), { path, isDirectory }]
+): CompareSelection {
+  const state = compareSelectionState(selection, path)
+  if (state === 'full') {
+    const direct = selection.includes.find((entry) => entry.path === path)
+    if (direct) {
+      return { ...selection, includes: selection.includes.filter((entry) => entry !== direct) }
+    }
+    return { ...selection, excludes: [...selection.excludes, path] }
+  }
+  return {
+    includes: [
+      ...selection.includes.filter((entry) => !isSameOrWithin(path, entry.path)),
+      { path, isDirectory }
+    ],
+    excludes: selection.excludes.filter((ex) => !isSameOrWithin(path, ex))
+  }
 }
 
-export function selectionPaths(selection: CompareSelectionEntry[]): string[] {
-  return selection.map((entry) => entry.path)
+/** 實際掃描的根路徑（includes 的路徑） */
+export function selectionPaths(selection: CompareSelection): string[] {
+  return selection.includes.map((entry) => entry.path)
+}
+
+/** 需排除的子路徑 */
+export function selectionExcludes(selection: CompareSelection): string[] {
+  return selection.excludes
 }

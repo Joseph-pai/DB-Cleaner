@@ -16,7 +16,13 @@ import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../
 import { isExternalPath } from '../../../shared/device-path'
 import { validateCompareSelection } from '../../../shared/compare-selection'
 import { sortCompareGroups, type CompareSort } from '../../../shared/compare-sort'
-import { selectionPaths, toggleCompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
+import {
+  emptyCompareSelection,
+  selectionExcludes,
+  selectionPaths,
+  toggleCompareSelection,
+  type CompareSelection
+} from '../../../shared/compare-tree'
 import {
   MAX_CUSTOM_TYPES,
   matchesExtension,
@@ -48,6 +54,7 @@ const typeFilters: { value: FileKind | 'all'; labelKey: TranslationKey }[] = [
 interface Sides {
   sources: string[]
   targets: string[]
+  excludes: string[]
 }
 
 function toFileEntry(item: CompareItem): FileEntry {
@@ -213,10 +220,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const compareRequest = useAppStore((state) => state.compareRequest)
   const setCompareSummary = useAppStore((state) => state.setCompareSummary)
   const reloadDir = useAppStore((state) => state.reloadDir)
-  const [sourceSelection, setSourceSelection] = useState<CompareSelectionEntry[]>(
-    cwd ? [{ path: cwd, isDirectory: true }] : []
+  const [sourceSelection, setSourceSelection] = useState<CompareSelection>(
+    cwd ? { includes: [{ path: cwd, isDirectory: true }], excludes: [] } : emptyCompareSelection
   )
-  const [targetSelection, setTargetSelection] = useState<CompareSelectionEntry[]>([])
+  const [targetSelection, setTargetSelection] = useState<CompareSelection>(emptyCompareSelection)
   const [includeFiles, setIncludeFiles] = useState(true)
   const [includeFolders, setIncludeFolders] = useState(true)
   const [includeHidden, setIncludeHidden] = useState(false)
@@ -234,7 +241,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [allExpanded, setAllExpanded] = useState(false)
   const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
-  const [resultSort, setResultSort] = useState<CompareSort>('size')
+  const [resultSort, setResultSort] = useState<CompareSort>('date-desc')
   const [addingType, setAddingType] = useState(false)
   const [draftType, setDraftType] = useState('')
   const [typeError, setTypeError] = useState('')
@@ -247,14 +254,13 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const { t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
-  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
   /** 只在第一次取得目前資料夾時預填來源，之後不覆蓋使用者選擇 */
   const seededRef = useRef(Boolean(cwd))
 
   useEffect(() => {
     if (seededRef.current || !cwd || compareRequest) return
     seededRef.current = true
-    setSourceSelection([{ path: cwd, isDirectory: true }])
+    setSourceSelection({ includes: [{ path: cwd, isDirectory: true }], excludes: [] })
   }, [cwd, compareRequest])
 
   useEffect(() => {
@@ -302,7 +308,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   }, [])
 
   const selectionReference =
-    sourceSelection.length === 1 && !sourceSelection[0].isDirectory ? sourceSelection[0].path : null
+    sourceSelection.includes.length === 1 && !sourceSelection.includes[0].isDirectory
+      ? sourceSelection.includes[0].path
+      : null
   const scopePaths = useMemo(() => {
     const seen = new Set<string>()
     const paths: string[] = []
@@ -423,6 +431,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         sources: paths,
         sourceRoots: sides.sources,
         targetRoots: sides.targets,
+        excludedPaths: sides.excludes,
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden,
         includeFiles,
@@ -446,7 +455,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const start = () =>
     runCompare(
       scopePaths,
-      { sources: selectionPaths(sourceSelection), targets: selectionPaths(targetSelection) },
+      {
+        sources: selectionPaths(sourceSelection),
+        targets: selectionPaths(targetSelection),
+        excludes: [...selectionExcludes(sourceSelection), ...selectionExcludes(targetSelection)]
+      },
       selectionReference
     )
 
@@ -458,11 +471,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     if (!compareRequest || compareRequest.nonce === handledRequestRef.current) return
     handledRequestRef.current = compareRequest.nonce
     const { reference, scope } = compareRequest
-    setSourceSelection([{ path: reference, isDirectory: false }])
-    setTargetSelection(scope ? [{ path: scope, isDirectory: true }] : [])
+    setSourceSelection({ includes: [{ path: reference, isDirectory: false }], excludes: [] })
+    setTargetSelection(scope ? { includes: [{ path: scope, isDirectory: true }], excludes: [] } : emptyCompareSelection)
     void runCompareRef.current(
       scope ? [reference, scope] : [reference],
-      { sources: [reference], targets: scope ? [scope] : [] },
+      { sources: [reference], targets: scope ? [scope] : [], excludes: [] },
       reference
     )
   }, [compareRequest])
@@ -502,15 +515,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
-              setSourceSelection((current) => {
-                // 來源只允許一個資料夾或檔案，後選的取代先選的
-                const next = toggleCompareSelection(current, node.path, node.isDirectory)
-                return next.length > 1 ? [next[next.length - 1]] : next
-              })
+              setSourceSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
             }
-            onClear={() => setSourceSelection([])}
+            onClear={() => setSourceSelection(emptyCompareSelection)}
             onAddCurrent={
-              cwd ? () => setSourceSelection([{ path: cwd, isDirectory: true }]) : undefined
+              cwd ? () => setSourceSelection({ includes: [{ path: cwd, isDirectory: true }], excludes: [] }) : undefined
             }
           />
           <CompareTree
@@ -520,13 +529,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
-              setTargetSelection((current) => {
-                // 目標只允許一個資料夾，後選的取代先選的
-                const next = toggleCompareSelection(current, node.path, node.isDirectory)
-                return next.length > 1 ? [next[next.length - 1]] : next
-              })
+              setTargetSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
             }
-            onClear={() => setTargetSelection([])}
+            onClear={() => setTargetSelection(emptyCompareSelection)}
           />
         </div>
         {selectionReference ? (
@@ -572,8 +577,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           {t('compareExcludedSources', { list: result.excludedSources.join(t('reasonsSeparator')) })}
         </div>
       ) : null}
-      {result && protectedPaths.length > 0 ? (
-        <div className="notice">{t('compareProtectedNotice', { count: protectedPaths.length })}</div>
+      {result && (result.protectedSkipped ?? 0) > 0 ? (
+        <div className="notice">{t('compareProtectedSkipped', { count: result.protectedSkipped })}</div>
       ) : null}
 
       {status === 'running' ? (

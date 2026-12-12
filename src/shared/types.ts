@@ -201,6 +201,8 @@ export interface CompareRequest {
   sourceRoots?: string[]
   /** 目標側根路徑；留空表示在來源內自我比對 */
   targetRoots?: string[]
+  /** 使用者明確排除的子路徑（在 includes 範圍內不掃描） */
+  excludedPaths?: string[]
   /** 保護清單：這些路徑不參與比對 */
   protectedPaths?: string[]
   exclusions: string[]
@@ -266,6 +268,8 @@ export interface CompareResult {
   excludedSources: string[]
   groups: CompareGroup[]
   skipped: SkippedItem[]
+  /** 因保護清單而略過的項目數（檔案＋資料夾） */
+  protectedSkipped: number
   files: number
   folders: number
   cacheHits: number

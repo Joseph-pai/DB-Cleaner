@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { DeviceInfo, FileEntry } from '../../../shared/types'
-import { compareSelectionState, type CompareSelectionEntry } from '../../../shared/compare-tree'
+import { compareSelectionState, type CompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
@@ -8,7 +8,7 @@ interface TreeNodeProps {
   path: string
   name: string
   isDirectory: boolean
-  selection: CompareSelectionEntry[]
+  selection: CompareSelection
   includeHidden: boolean
   disabled: boolean
   onToggle: (node: CompareSelectionEntry) => void
@@ -108,7 +108,7 @@ export function CompareTree({
 }: {
   title: string
   devices: DeviceInfo[]
-  selection: CompareSelectionEntry[]
+  selection: CompareSelection
   includeHidden: boolean
   disabled: boolean
   onToggle: (node: CompareSelectionEntry) => void
@@ -120,14 +120,14 @@ export function CompareTree({
     <div className="tree-pane">
       <div className="tree-pane-head">
         <strong>{title}</strong>
-        <span className="badge gray">{selection.length}</span>
+        <span className="badge gray">{selection.includes.length}</span>
         <span className="toolbar-spacer" />
         {onAddCurrent ? (
           <button className="btn small ghost" disabled={disabled} onClick={onAddCurrent}>
             {t('currentFolder')}
           </button>
         ) : null}
-        <button className="btn small ghost" disabled={disabled || selection.length === 0} onClick={onClear}>
+        <button className="btn small ghost" disabled={disabled || selection.includes.length === 0} onClick={onClear}>
           {t('clear')}
         </button>
       </div>

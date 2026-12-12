@@ -22,6 +22,7 @@ import {
   type ThumbnailSize
 } from '../../shared/media'
 import { isProtectedPath } from '../../shared/protected-path'
+import { isProtected } from '../../shared/protection'
 import { type TranslationKey } from '../../shared/i18n'
 import { useAppStore } from './store'
 import { useI18n, type Translate } from './i18n'
@@ -123,6 +124,11 @@ function TreeRow({
   const loading = useAppStore((state) => state.loadingChildren.includes(entry.path))
   const active = useAppStore((state) => state.activeEntry?.path === entry.path)
   const checked = useAppStore((state) => state.selection.includes(entry.path))
+  const platform = useAppStore((state) => state.platform)
+  const devices = useAppStore((state) => state.devices)
+  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const protectedItem =
+    isProtectedPath(entry.path, platform, devices.map((d) => d.path)) || isProtected(entry.path, protectedPaths)
   const { t } = useI18n()
   const { toggleExpand, openDir, setActive, toggleChecked } = useAppStore.getState()
 
@@ -156,6 +162,7 @@ function TreeRow({
         >
           <Icon name="folder" />
           <span>{entry.name}</span>
+          {protectedItem ? <span className="badge red">{t('badgeProtected')}</span> : null}
           {badge ? <span className="badge gray">{badge}</span> : null}
         </button>
       </div>
@@ -231,6 +238,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const cwd = useAppStore((state) => state.cwd)
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
+  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
   const { t } = useI18n()
   const lastIndexRef = useRef<number | null>(null)
@@ -304,11 +312,9 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
             const isActive = activeEntry?.path === entry.path
             const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
             const hidden = entry.name.startsWith('.')
-            const protectedPath = isProtectedPath(
-              entry.path,
-              platform,
-              devices.map((device) => device.path)
-            )
+            const protectedPath =
+              isProtectedPath(entry.path, platform, devices.map((device) => device.path)) ||
+              isProtected(entry.path, protectedPaths)
             const unsupported = previewSupport(entry) === 'unsupported'
             return (
               <tr
@@ -389,6 +395,9 @@ function FileGrid({
   const nameQuery = useAppStore((state) => state.nameQuery)
   const deepSearch = useAppStore((state) => state.deepSearch)
   const cwd = useAppStore((state) => state.cwd)
+  const platform = useAppStore((state) => state.platform)
+  const devices = useAppStore((state) => state.devices)
+  const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
   const { t } = useI18n()
   const listEntries = deepSearch.active && nameQuery.trim() ? deepSearch.items : entries
@@ -467,6 +476,10 @@ function FileGrid({
               </div>
               <strong className="grid-name">{entry.name}</strong>
               {deepActive ? <span className="file-location">{parentLabel(entry.path, cwd)}</span> : null}
+              {isProtectedPath(entry.path, platform, devices.map((d) => d.path)) ||
+              isProtected(entry.path, protectedPaths) ? (
+                <span className="badge red">{t('badgeProtected')}</span>
+              ) : null}
               <span className="grid-meta">{formatBytes(size)} · {entryTypeLabel(t, entry)}</span>
             </div>
           )
@@ -787,6 +800,7 @@ export default function App(): ReactElement {
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const cwd = useAppStore((state) => state.cwd)
+  const children = useAppStore((state) => state.children)
   const dirError = useAppStore((state) => state.dirError)
   const loadingDir = useAppStore((state) => state.loadingDir)
   const sort = useAppStore((state) => state.sort)
@@ -961,8 +975,37 @@ export default function App(): ReactElement {
   }
 
   const activeDevice = deviceForPath(devices, cwd)
+  // 勾選項目可能來自主表格、左側樹或目前資料夾本身，需從較廣的來源解析路徑
+  const entryLookup = useMemo(() => {
+    const map = new Map<string, FileEntry>()
+    for (const entry of entries) map.set(entry.path, entry)
+    for (const list of Object.values(children)) {
+      if (!list) continue
+      for (const entry of list) map.set(entry.path, entry)
+    }
+    for (const device of devices) {
+      map.set(device.path, {
+        name: device.name,
+        path: device.path,
+        isDirectory: true,
+        size: device.totalBytes,
+        mtime: 0,
+        ext: ''
+      })
+    }
+    if (cwd && !map.has(cwd)) {
+      const seg = pathSegments(cwd, platform)
+      const name = seg.length > 0 ? seg[seg.length - 1].label : cwd
+      map.set(cwd, { name, path: cwd, isDirectory: true, size: 0, mtime: 0, ext: '' })
+    }
+    return map
+  }, [entries, children, devices, cwd, platform])
   const operationEntries =
-    selection.length > 0 ? entries.filter((entry) => selection.includes(entry.path)) : activeEntry ? [activeEntry] : []
+    selection.length > 0
+      ? selection.map((path) => entryLookup.get(path)).filter((entry): entry is FileEntry => Boolean(entry))
+      : activeEntry
+        ? [activeEntry]
+        : []
   const operationEntriesRef = useRef<FileEntry[]>([])
   operationEntriesRef.current = operationEntries
 

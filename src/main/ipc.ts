@@ -596,6 +596,7 @@ export function registerIpc(): void {
         sources,
         sourceRoots,
         targetRoots,
+        excludedPaths: Array.isArray(request.excludedPaths) ? request.excludedPaths : [],
         protectedPaths: (await loadSettings()).protectedPaths,
         exclusions: Array.isArray(request.exclusions) ? request.exclusions : [],
         includeHidden: Boolean(request.includeHidden),
