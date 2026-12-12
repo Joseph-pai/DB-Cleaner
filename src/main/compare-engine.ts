@@ -493,6 +493,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
             const hashed: CompareMember[] = []
             for (const member of members) {
+              checkCancel()
               hashed.push({
                 relativePath: member.path.slice(prefix.length),
                 size: member.size,
@@ -520,6 +521,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         let files = 0
         let bytes = 0
         const measureAll = async (directory: string): Promise<void> => {
+          checkCancel()
           let dirents
           try {
             dirents = await readdir(directory, { withFileTypes: true })
@@ -527,6 +529,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             return
           }
           for (const dirent of dirents) {
+            checkCancel()
             const path = join(directory, dirent.name)
             if (dirent.isSymbolicLink()) {
               files += 1
@@ -543,6 +546,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           }
         }
         const walk = async (directory: string): Promise<void> => {
+          checkCancel()
           let dirents
           try {
             dirents = await readdir(directory, { withFileTypes: true })
@@ -550,6 +554,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             return
           }
           for (const dirent of dirents) {
+            checkCancel()
             const path = join(directory, dirent.name)
             const hidden = !includeHidden && dirent.name.startsWith('.')
             const excluded = isExcluded(dirent.name, exclusions)
@@ -584,7 +589,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             const ignored = await measureIgnored(item.path)
             item.ignoredFiles = ignored.files
             item.ignoredBytes = ignored.bytes
-          } catch {
+          } catch (error) {
+            if (error instanceof CompareCancelledError) throw error
             item.ignoredFiles = 0
             item.ignoredBytes = 0
           }

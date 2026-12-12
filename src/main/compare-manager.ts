@@ -11,12 +11,26 @@ interface CompareMessage {
   [key: string]: unknown
 }
 
-const jobs = new Map<string, Electron.UtilityProcess>()
+interface CompareJob {
+  worker: Electron.UtilityProcess
+  sender: WebContents
+  cancelRequested: boolean
+}
+
+/** 送出取消後等待 worker 自行結束的時間，逾時則強制終止並通知 renderer */
+const CANCEL_TIMEOUT_MS = 1500
+
+const jobs = new Map<string, CompareJob>()
+
+function sendTo(sender: WebContents, channel: string, payload: unknown): void {
+  if (!sender.isDestroyed()) sender.send(channel, payload)
+}
 
 export function startCompare(sender: WebContents, request: CompareRequest, cachePath: string): string {
   const jobId = randomUUID()
   const worker = utilityProcess.fork(join(__dirname, 'compare-worker.js'), [], { serviceName: 'db-cleaner-compare' })
-  jobs.set(jobId, worker)
+  const job: CompareJob = { worker, sender, cancelRequested: false }
+  jobs.set(jobId, job)
 
   const finish = () => {
     jobs.delete(jobId)
@@ -26,9 +40,7 @@ export function startCompare(sender: WebContents, request: CompareRequest, cache
       // 已結束的程序無需再終止
     }
   }
-  const send = (channel: string, payload: unknown) => {
-    if (!sender.isDestroyed()) sender.send(channel, payload)
-  }
+  const send = (channel: string, payload: unknown) => sendTo(sender, channel, payload)
 
   worker.on('message', (message: CompareMessage) => {
     if (!message || message.jobId !== jobId) return
@@ -47,10 +59,12 @@ export function startCompare(sender: WebContents, request: CompareRequest, cache
   })
 
   worker.on('exit', () => {
-    if (jobs.has(jobId)) {
-      jobs.delete(jobId)
-      send('compare:error', { jobId, message: '比對程序意外結束' })
-    }
+    const current = jobs.get(jobId)
+    if (!current) return
+    jobs.delete(jobId)
+    // 使用者已請求取消時，程式結束屬於預期行為，不可回報為錯誤
+    if (current.cancelRequested) send('compare:cancelled', jobId)
+    else send('compare:error', { jobId, message: '比對程序意外結束' })
   })
 
   worker.postMessage({ type: 'compare', request: { ...request, jobId, cachePath } })
@@ -58,19 +72,28 @@ export function startCompare(sender: WebContents, request: CompareRequest, cache
 }
 
 export function cancelCompare(jobId: string): boolean {
-  const worker = jobs.get(jobId)
-  if (!worker) return false
-  worker.postMessage({ type: 'cancel' })
+  const job = jobs.get(jobId)
+  if (!job) return false
+  if (!job.cancelRequested) {
+    job.cancelRequested = true
+    job.worker.postMessage({ type: 'cancel' })
+  }
   setTimeout(() => {
-    if (jobs.has(jobId)) {
-      worker.kill()
-      jobs.delete(jobId)
+    const current = jobs.get(jobId)
+    if (!current) return
+    jobs.delete(jobId)
+    try {
+      current.worker.kill()
+    } catch {
+      // 已結束的程序無需再終止
     }
-  }, 1500)
+    // 強制終止後仍須讓 renderer 離開「比對中」，否則 UI 會卡在 running
+    sendTo(current.sender, 'compare:cancelled', jobId)
+  }, CANCEL_TIMEOUT_MS)
   return true
 }
 
 export function cancelAllCompares(): void {
-  for (const worker of jobs.values()) worker.kill()
+  for (const job of jobs.values()) job.worker.kill()
   jobs.clear()
 }

@@ -218,3 +218,32 @@ describe('compareRoots 資料夾比對', () => {
     expect(result.excludedSources).toEqual([child, root])
   })
 })
+
+describe('compareRoots 取消', () => {
+  it('資料夾階段統計未納入內容時仍可取消', async () => {
+    const first = join(root, 'ea', 'dup')
+    const second = join(root, 'eb', 'dup')
+    await mkdir(first, { recursive: true })
+    await mkdir(second, { recursive: true })
+    await writeFile(join(first, 'photo.jpg'), 'content')
+    await writeFile(join(second, 'photo.jpg'), 'content')
+    // 隱藏檔不納入比對，但資料夾階段會逐一統計，舊版在此期間沒有取消檢查點
+    for (let index = 0; index < 300; index += 1) {
+      await writeFile(join(first, `.hidden-${index}`), 'hidden')
+      await writeFile(join(second, `.hidden-${index}`), 'hidden')
+    }
+
+    let foldersPhase = false
+    let checks = 0
+    await expect(
+      compareRoots([root], {
+        includeFiles: false,
+        includeFolders: true,
+        onProgress: (progress) => {
+          if (progress.phase === 'folders') foldersPhase = true
+        },
+        shouldCancel: () => foldersPhase && (checks += 1) > 40
+      })
+    ).rejects.toBeInstanceOf(CompareCancelledError)
+  })
+})

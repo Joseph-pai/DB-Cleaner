@@ -247,6 +247,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
   const jobRef = useRef<string | null>(null)
+  /** jobId 尚未回傳前就按下取消，取得 jobId 後必須立刻補送取消 */
+  const pendingCancelRef = useRef(false)
   const { t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
@@ -267,6 +269,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     const offDone = window.api.onCompareDone((payload) => {
       if (jobRef.current && payload.jobId !== jobRef.current) return
       jobRef.current = payload.jobId
+      pendingCancelRef.current = false
       setResult(payload)
       setStatus('done')
       setProgress(null)
@@ -282,12 +285,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     })
     const offError = window.api.onCompareError((payload) => {
       if (jobRef.current && payload.jobId !== jobRef.current) return
+      pendingCancelRef.current = false
       setStatus('error')
       setError(payload.message)
       setProgress(null)
     })
     const offCancelled = window.api.onCompareCancelled((jobId) => {
       if (jobRef.current && jobId !== jobRef.current) return
+      pendingCancelRef.current = false
       setStatus('cancelled')
       setProgress(null)
     })
@@ -373,6 +378,26 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setCompareSummary({ selected: validation.selectedItems.length, bytes: validation.selectedBytes })
   }, [validation, setCompareSummary])
 
+  /** 送取消；worker 已結束時直接讓 UI 回到可操作狀態 */
+  const cancelJobRef = useRef((jobId: string) => {
+    void window.api.cancelCompare(jobId).then((accepted) => {
+      if (!accepted) {
+        setStatus('cancelled')
+        setProgress(null)
+      }
+    })
+  })
+
+  const requestCancel = () => {
+    const jobId = jobRef.current
+    if (jobId) {
+      cancelJobRef.current(jobId)
+      return
+    }
+    // startCompare 尚未回傳 jobId，先記住，取得後立刻取消
+    pendingCancelRef.current = true
+  }
+
   const runCompare = async (paths: string[], sides: Sides, reference: string | null) => {
     if (paths.length === 0) {
       setError(t('compareSelectSourcesFirst'))
@@ -387,6 +412,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setScanSides(sides)
     setScanReference(reference)
     setStatus('running')
+    pendingCancelRef.current = false
     try {
       const jobId = await window.api.startCompare({
         sources: paths,
@@ -399,7 +425,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         strict
       })
       jobRef.current = jobId
+      if (pendingCancelRef.current) {
+        pendingCancelRef.current = false
+        cancelJobRef.current(jobId)
+      }
     } catch (cause) {
+      pendingCancelRef.current = false
       setStatus('error')
       setError((cause as Error).message)
     }
@@ -512,7 +543,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           <span className="toolbar-spacer" />
           <span className="badge gray">{t('compareScopeCount', { count: scopePaths.length })}</span>
           {status === 'running' ? (
-            <button className="btn" onClick={() => jobRef.current && void window.api.cancelCompare(jobRef.current)}>{t('compareCancel')}</button>
+            <button className="btn" onClick={requestCancel}>{t('compareCancel')}</button>
           ) : (
             <button className="btn primary" disabled={scopePaths.length === 0 || (!includeFiles && !includeFolders)} onClick={() => void start()}>
               <Icon name="scan" className="sm" />{t('compareStart')}
