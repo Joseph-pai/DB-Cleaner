@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  type ReactElement
+} from 'react'
 import type {
   CompareGroup,
   CompareItem,
@@ -255,6 +263,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [extraDialog, setExtraDialog] = useState<CompareItem[] | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
+  /** 來源／目標樹狀區高度，可拖曳分隔線調整 */
+  const [treeHeight, setTreeHeight] = useState(240)
+  const splitterRef = useRef<{ startY: number; startHeight: number } | null>(null)
   const jobRef = useRef<string | null>(null)
   /** jobId 尚未回傳前就按下取消，取得 jobId 後必須立刻補送取消 */
   const pendingCancelRef = useRef(false)
@@ -420,6 +431,22 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     pendingCancelRef.current = true
   }
 
+  const startSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
+    splitterRef.current = { startY: event.clientY, startHeight: treeHeight }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  const moveSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!splitterRef.current) return
+    const delta = event.clientY - splitterRef.current.startY
+    const max = Math.max(160, window.innerHeight - 320)
+    setTreeHeight(Math.min(Math.max(splitterRef.current.startHeight + delta, 120), max))
+  }
+
+  const endSplit = () => {
+    splitterRef.current = null
+  }
+
   const runCompare = async (paths: string[], sides: Sides, reference: string | null) => {
     if (paths.length === 0) {
       setError(t('compareSelectSourcesFirst'))
@@ -545,7 +572,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
 
       <div className="compare-setup">
         <div className="setup-label">{t('compareScopeLabel')}</div>
-        <div className="dual-tree">
+        <div className="dual-tree" style={{ '--tree-height': `${treeHeight}px` } as CSSProperties}>
           <CompareTree
             title={t('compareSourcePane')}
             devices={devices}
@@ -571,6 +598,17 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             }
             onClear={() => setTargetSelection(emptyCompareSelection)}
           />
+        </div>
+        <div
+          className="compare-splitter"
+          role="separator"
+          aria-orientation="horizontal"
+          onPointerDown={startSplit}
+          onPointerMove={moveSplit}
+          onPointerUp={endSplit}
+          onPointerCancel={endSplit}
+        >
+          <span />
         </div>
         {selectionReference ? (
           <div className="reference-hint">
@@ -605,6 +643,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               <Icon name="scan" className="sm" />{t('compareStart')}
             </button>
           )}
+          {result && !resultsOpen ? (
+            <button className="btn" onClick={() => setResultsOpen(true)}>
+              {t('compareViewResults')}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -653,25 +696,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                 : t('compareIdleHint')}
             </span>
           </div>
-        </div>
-      ) : null}
-
-      {result && !resultsOpen ? (
-        <div className="result-closed-card">
-          <div>
-            <strong>{t('compareGroupsCount', { count: groups.length })}</strong>
-            <span className="result-scope" title={scopeTitle}>{scopeSummary}</span>
-            <span>{t('compareCopies', { count: groups.reduce((sum, group) => sum + group.items.length, 0) })}</span>
-            <span>
-              {t('comparePendingClean')} <strong>{validation.selectedItems.length}</strong> {t('compareUnitItems')}
-            </span>
-            <span>
-              {t('compareReclaim')} <strong>{formatBytes(validation.selectedBytes)}</strong>
-            </span>
-          </div>
-          <button className="btn primary" onClick={() => setResultsOpen(true)}>
-            {t('compareViewResults')}
-          </button>
         </div>
       ) : null}
 
