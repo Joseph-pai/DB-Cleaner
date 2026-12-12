@@ -14,7 +14,7 @@ import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
 import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
-import { isSameOrWithin, validateCompareSelection } from '../../../shared/compare-selection'
+import { validateCompareSelection } from '../../../shared/compare-selection'
 import { sortCompareGroups, type CompareSort } from '../../../shared/compare-sort'
 import { selectionPaths, toggleCompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import {
@@ -100,7 +100,6 @@ function GroupCard({
   expanded,
   invalid,
   devices,
-  sides,
   onKeep,
   onSelect,
   onExpand
@@ -112,7 +111,6 @@ function GroupCard({
   expanded: boolean
   invalid: boolean
   devices: DeviceInfo[]
-  sides: Sides
   onKeep: (path: string) => void
   onSelect: (path: string) => void
   onExpand: () => void
@@ -146,8 +144,6 @@ function GroupCard({
           ) : null}
           {group.items.map((item) => {
             const isKeep = keep === item.path
-            const inSource = sides.sources.some((root) => isSameOrWithin(root, item.path))
-            const inTarget = sides.targets.some((root) => isSameOrWithin(root, item.path))
             return (
               <div className={`compare-item${isKeep ? ' keeping' : ''}`} key={item.path}>
                 <input
@@ -160,8 +156,8 @@ function GroupCard({
                 <span className={isKeep ? 'badge green' : 'badge gray'}>
                   {isKeep ? t('comparePrimaryKeep') : t('compareSetKeep')}
                 </span>
-                {inSource ? <span className="badge blue">{t('compareSource')}</span> : null}
-                {inTarget ? <span className="badge green">{t('compareTarget')}</span> : null}
+                {item.side === 'source' ? <span className="badge blue">{t('compareSource')}</span> : null}
+                {item.side === 'target' ? <span className="badge green">{t('compareTarget')}</span> : null}
                 <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
                   {isExternalPath(devices, item.path) ? t('external') : t('local')}
                 </span>
@@ -242,7 +238,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [addingType, setAddingType] = useState(false)
   const [draftType, setDraftType] = useState('')
   const [typeError, setTypeError] = useState('')
-  const [scanSides, setScanSides] = useState<Sides>({ sources: [], targets: [] })
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
@@ -319,6 +314,16 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   }, [sourceSelection, targetSelection])
 
   const groups = useMemo(() => result?.groups ?? [], [result])
+  /** 結果頁顯示的來源／目標名稱（完整路徑放在 title） */
+  const sourceLabel = (result?.sourceRoots ?? []).map(humanPathName).join(' / ')
+  const targetLabel = (result?.targetRoots ?? []).map(humanPathName).join(' / ')
+  const scopeSummary = result
+    ? t('compareScopeSummary', {
+        source: sourceLabel,
+        target: targetLabel || t('compareSelfCompare')
+      })
+    : ''
+  const scopeTitle = result ? [...result.sourceRoots, ...result.targetRoots].join('\n') : ''
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
   const visibleGroups = useMemo(() => {
     const filtered = groups
@@ -409,7 +414,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setResultsOpen(false)
     setSelected([])
     setKeeps({})
-    setScanSides(sides)
     setScanReference(reference)
     setStatus('running')
     pendingCancelRef.current = false
@@ -609,6 +613,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         <div className="result-closed-card">
           <div>
             <strong>{t('compareGroupsCount', { count: groups.length })}</strong>
+            <span className="result-scope" title={scopeTitle}>{scopeSummary}</span>
             <span>{t('compareCopies', { count: groups.reduce((sum, group) => sum + group.items.length, 0) })}</span>
             <span>
               {t('comparePendingClean')} <strong>{validation.selectedItems.length}</strong> {t('compareUnitItems')}
@@ -629,6 +634,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             <div className="result-modal-head">
               <Icon name="scan" />
               <strong>{t('compareResultsTitle')}</strong>
+              <span className="result-scope" title={scopeTitle}>{scopeSummary}</span>
               <span className="badge gray">{t('compareGroupsCount', { count: groups.length })}</span>
               <span className="toolbar-spacer" />
               <button className="btn small" onClick={() => setResultsOpen(false)}>
@@ -774,7 +780,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             expanded={expanded[group.id] ?? false}
             invalid={selected.length > 0 && validation.invalidGroups.includes(group.id)}
             devices={devices}
-            sides={scanSides}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
               setKeeps((current) => ({ ...current, [group.id]: path }))
