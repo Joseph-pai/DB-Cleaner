@@ -272,6 +272,11 @@ export const useAppStore = create<AppState>((set, get) => ({
         exclusions: get().settings.useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden: get().showHidden
       })
+      // 使用者在 jobId 回傳前就按下取消
+      if (get().scan.status === 'cancelled') {
+        await window.api.cancelScan(jobId)
+        return
+      }
       set((state) => ({ scan: { ...state.scan, jobId } }))
     } catch (error) {
       set({ scan: { status: 'error', jobId: null, progress: null, result: null, error: (error as Error).message, errorKind: 'error' } })
@@ -281,10 +286,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   async cancelScan() {
     const { jobId } = get().scan
     if (jobId) await window.api.cancelScan(jobId)
+    // 不論 worker 是否已結束都立即停止顯示掃描中，避免看起來沒有反應
+    set((state) =>
+      state.scan.status === 'running' ? { scan: { ...state.scan, status: 'cancelled', progress: null } } : {}
+    )
   },
 
   handleScanProgress(progress) {
     const { scan } = get()
+    if (scan.status === 'cancelled') return
     if (scan.jobId && progress.jobId !== scan.jobId) return
     set({ scan: { ...scan, status: 'running', jobId: scan.jobId ?? progress.jobId, progress } })
   },

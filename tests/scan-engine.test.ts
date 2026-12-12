@@ -51,6 +51,24 @@ describe('scanRoots', () => {
     await expect(scanRoots([root], { shouldCancel: () => true })).rejects.toBeInstanceOf(ScanCancelledError)
   })
 
+  it('大型資料夾逐檔處理時也能取消', async () => {
+    const big = join(root, 'big')
+    await mkdir(big)
+    for (let index = 0; index < 20; index += 1) {
+      await writeFile(join(big, `f${index}.txt`), 'x')
+    }
+    let calls = 0
+    await expect(
+      scanRoots([big], {
+        shouldCancel: () => {
+          calls += 1
+          return calls > 5
+        }
+      })
+    ).rejects.toBeInstanceOf(ScanCancelledError)
+    expect(calls).toBeLessThan(20)
+  })
+
   it('播放音訊時可在目錄之間讓出掃描資源', async () => {
     let checks = 0
     const result = await scanRoots([root], {

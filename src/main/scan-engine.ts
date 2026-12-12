@@ -83,6 +83,8 @@ export async function scanRoots(roots: string[], options: ScanOptions = {}): Pro
       if (!directBytes.has(dir)) directBytes.set(dir, 0)
 
       for (const dirent of dirents) {
+        // 大型資料夾逐檔處理時也要能取消
+        if (options.shouldCancel?.()) throw new ScanCancelledError()
         if (!includeHidden && dirent.name.startsWith('.')) continue
         const full = join(dir, dirent.name)
 
