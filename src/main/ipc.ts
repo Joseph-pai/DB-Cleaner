@@ -291,9 +291,17 @@ export function registerIpc(): void {
     setMediaPlayback(active === true)
   })
 
-  ipcMain.handle('fs:read-dir', (_event, target: unknown, includeHidden: unknown) => {
+  ipcMain.handle('fs:read-dir', async (_event, target: unknown, includeHidden: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')
-    return readDirectory(target, includeHidden !== false)
+    const result = await readDirectory(target, includeHidden !== false)
+    // 過濾掉已列為頂層裝置的路徑及其父目錄，避免同一顆磁碟重複出現在樹狀結構中
+    const devices = await listDevices(true)
+    const devicePaths = devices.map((d) => d.path)
+    result.entries = result.entries.filter((entry) => {
+      if (!entry.isDirectory) return true
+      return !devicePaths.some((dp) => dp === entry.path || dp.startsWith(entry.path + '/'))
+    })
+    return result
   })
 
   ipcMain.handle('fs:check-access', async (_event, paths: unknown) => {
