@@ -38,6 +38,8 @@ export function validateCompareSelection(
     const groupSelected = group.items.filter((item) => effectivelySelected(item))
     // 只有被勾選清理的群組才需要檢查保留；未勾選的群組可先略過
     if (groupSelected.length === 0) continue
+    // 結果清單只顯示目標項目時，來源／受保護副本不在清單中，屬於必然保留，全部目標項目皆可清理
+    if (!group.items.some((item) => item.side === 'source')) continue
     if (!keep || !group.items.some((item) => item.path === keep)) {
       invalidGroups.add(group.id)
       errors.push(`群組 ${group.id} 尚未手動指定主要保留`)

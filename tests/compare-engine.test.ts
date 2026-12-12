@@ -258,10 +258,9 @@ describe('compareRoots 來源與目標', () => {
 
     expect(result.groups).toHaveLength(1)
     const [group] = result.groups
-    expect(group.items).toHaveLength(3)
-    expect(group.items.filter((item) => item.side === 'source').map((item) => item.path)).toEqual([
-      join(source, 'a.txt')
-    ])
+    // 結果只列目標項目，來源（含保護項目）僅作為保留基準
+    expect(group.items).toHaveLength(2)
+    expect(group.items.every((item) => item.side === 'target')).toBe(true)
     expect(result.sourceRoots).toEqual([source])
     expect(result.targetRoots).toEqual([target])
   })
@@ -283,13 +282,10 @@ describe('compareRoots 來源與目標', () => {
     })
 
     expect(result.excludedSources).toEqual([])
-    const group = result.groups.find(
-      (item) =>
-        item.items.some((entry) => entry.path === nested) && item.items.some((entry) => entry.path === other)
-    )
+    const group = result.groups.find((item) => item.items.some((entry) => entry.path === other))
     expect(group).toBeTruthy()
-    expect(group!.items.find((entry) => entry.path === nested)?.side).toBe('source')
-    expect(group!.items.find((entry) => entry.path === other)?.side).toBe('target')
+    // 巢狀來源不列入結果，只顯示目標側的副本
+    expect(group!.items.map((entry) => entry.path)).toEqual([other])
   })
 })
 

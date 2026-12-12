@@ -339,7 +339,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       .map((group, index) => ({ group, index }))
       .filter(({ group }) => {
         if (groupKind !== 'all' && group.kind !== groupKind) return false
-        if (scanReference && !group.items.some((item) => item.path === scanReference)) return false
+        // 結果清單只保留目標項目，來源參考檔不會出現，因此僅在無目標範圍時才用參考檔過濾
+        if (scanReference && (result?.targetRoots.length ?? 0) === 0 && !group.items.some((item) => item.path === scanReference)) return false
         if (typeFilter !== 'all' && group.kind === 'file') {
           const name = group.items[0].name
           const matched = typeFilter.startsWith('ext:')
@@ -350,7 +351,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         return true
       })
     return sortCompareGroups(filtered, resultSort)
-  }, [groups, groupKind, typeFilter, scanReference, resultSort])
+  }, [groups, groupKind, typeFilter, scanReference, resultSort, result])
   const blockReason = selected.length === 0 ? t('compareBlockNoSelection') : validation.errors[0] ?? ''
 
   const addCustomType = async () => {
