@@ -9,6 +9,7 @@ function item(path: string, mtime: number): CompareItem {
     realPath: path,
     physicalId: path,
     isDirectory: false,
+    side: 'source',
     size: 10,
     mtime,
     ignoredFiles: 0,

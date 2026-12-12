@@ -416,6 +416,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     try {
       const jobId = await window.api.startCompare({
         sources: paths,
+        sourceRoots: sides.sources,
+        targetRoots: sides.targets,
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : [],
         includeHidden,
         includeFiles,
@@ -495,13 +497,15 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
-              setSourceSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
+              setSourceSelection((current) => {
+                // 來源只允許一個資料夾或檔案，後選的取代先選的
+                const next = toggleCompareSelection(current, node.path, node.isDirectory)
+                return next.length > 1 ? [next[next.length - 1]] : next
+              })
             }
             onClear={() => setSourceSelection([])}
             onAddCurrent={
-              cwd
-                ? () => setSourceSelection((current) => toggleCompareSelection(current, cwd, true))
-                : undefined
+              cwd ? () => setSourceSelection([{ path: cwd, isDirectory: true }]) : undefined
             }
           />
           <CompareTree
@@ -511,7 +515,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             includeHidden={includeHidden}
             disabled={status === 'running'}
             onToggle={(node) =>
-              setTargetSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
+              setTargetSelection((current) => {
+                // 目標只允許一個資料夾，後選的取代先選的
+                const next = toggleCompareSelection(current, node.path, node.isDirectory)
+                return next.length > 1 ? [next[next.length - 1]] : next
+              })
             }
             onClear={() => setTargetSelection([])}
           />

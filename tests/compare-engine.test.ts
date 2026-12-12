@@ -219,6 +219,62 @@ describe('compareRoots 資料夾比對', () => {
   })
 })
 
+describe('compareRoots 來源與目標', () => {
+  it('只輸出同時含來源與目標的群組，目標內部重複不列入', async () => {
+    const source = join(root, 'src')
+    const target = join(root, 'dst')
+    await mkdir(source)
+    await mkdir(target)
+    await writeFile(join(source, 'a.txt'), 'same-content')
+    await writeFile(join(target, 'b.txt'), 'same-content')
+    await writeFile(join(target, 'c.txt'), 'same-content')
+    // 只存在於目標的兩個同內容檔案，不應成為比對結果
+    await writeFile(join(target, 'd.txt'), 'target-only')
+    await writeFile(join(target, 'e.txt'), 'target-only')
+
+    const result = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFolders: false
+    })
+
+    expect(result.groups).toHaveLength(1)
+    const [group] = result.groups
+    expect(group.items).toHaveLength(3)
+    expect(group.items.filter((item) => item.side === 'source').map((item) => item.path)).toEqual([
+      join(source, 'a.txt')
+    ])
+    expect(result.sourceRoots).toEqual([source])
+    expect(result.targetRoots).toEqual([target])
+  })
+
+  it('來源位於目標內時仍以來源身分參與比對', async () => {
+    const parent = join(root, 'Downloads')
+    const nested = join(parent, 'Audio play拷貝2')
+    const other = join(parent, 'Audio play')
+    await mkdir(nested, { recursive: true })
+    await mkdir(other, { recursive: true })
+    await writeFile(join(nested, 'track.mp3'), 'audio-bytes')
+    await writeFile(join(other, 'track.mp3'), 'audio-bytes')
+
+    const result = await compareRoots([nested, parent], {
+      sourceRoots: [nested],
+      targetRoots: [parent],
+      includeFiles: false,
+      sameFolderName: false
+    })
+
+    expect(result.excludedSources).toEqual([])
+    const group = result.groups.find(
+      (item) =>
+        item.items.some((entry) => entry.path === nested) && item.items.some((entry) => entry.path === other)
+    )
+    expect(group).toBeTruthy()
+    expect(group!.items.find((entry) => entry.path === nested)?.side).toBe('source')
+    expect(group!.items.find((entry) => entry.path === other)?.side).toBe('target')
+  })
+})
+
 describe('compareRoots 取消', () => {
   it('資料夾階段統計未納入內容時仍可取消', async () => {
     const first = join(root, 'ea', 'dup')

@@ -33,6 +33,8 @@ interface Candidate {
   size: number
   mtime: number
   ino: number
+  /** 該項目屬於來源側或目標側 */
+  side: 'source' | 'target'
   /** 同一實體項目的重複出現（硬連結或多重來源） */
   duplicate?: boolean
   /** realPath 是否已解析 */
@@ -188,15 +190,37 @@ function addGroup(
 /** 以大小、前後 64KB 快速指紋與完整 SHA-256 比對檔案及資料夾。 */
 export async function compareRoots(sources: string[], options: CompareOptions = {}): Promise<CompareResult> {
   const startedAt = Date.now()
-  const roots = removeNestedPaths(sources)
-  const keptRoots = new Set(roots)
-  const seenRoots = new Set<string>()
-  const excludedSources = sources.filter((source) => {
-    const normalized = normalizePath(source)
-    if (!keptRoots.has(normalized) || seenRoots.has(normalized)) return true
-    seenRoots.add(normalized)
-    return false
-  })
+  const requestedSources = options.sourceRoots && options.sourceRoots.length > 0 ? options.sourceRoots : sources
+  const requestedTargets = options.targetRoots ?? []
+  const sourceRoots = removeNestedPaths(requestedSources)
+  const targetRoots = removeNestedPaths(requestedTargets)
+  const sourceSet = new Set(sourceRoots)
+  const targetSet = new Set(targetRoots)
+  // 同一路徑同時出現在兩側時只走一次，並以來源側為準
+  const rootSides = new Map<string, 'source' | 'target'>()
+  for (const root of sourceRoots) rootSides.set(root, 'source')
+  for (const root of targetRoots) {
+    if (!rootSides.has(root)) rootSides.set(root, 'target')
+  }
+  const roots = [...rootSides.keys()]
+  const collectExcluded = (list: string[], kept: Set<string>): string[] => {
+    const seen = new Set<string>()
+    const removed: string[] = []
+    for (const item of list) {
+      const normalized = normalizePath(item)
+      if (!kept.has(normalized) || seen.has(normalized)) removed.push(item)
+      seen.add(normalized)
+    }
+    return removed
+  }
+  const excludedSources = [
+    ...collectExcluded(requestedSources, sourceSet),
+    ...collectExcluded(requestedTargets, targetSet)
+  ]
+  /** 有指定目標時，只輸出同時含來源與目標的群組 */
+  const requireCrossSide = targetRoots.length > 0
+  const hasBothSides = (items: readonly { side: 'source' | 'target' }[]): boolean =>
+    items.some((item) => item.side === 'source') && items.some((item) => item.side === 'target')
   const includeHidden = options.includeHidden ?? false
   const includeFiles = options.includeFiles ?? true
   const includeFolders = options.includeFolders ?? true
@@ -231,7 +255,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const skip = (path: string, error: unknown) => {
     skipped.push({ path, reason: classifyError(error), message: (error as Error).message })
   }
-  const candidate = async (path: string, directory: boolean): Promise<Candidate | null> => {
+  const candidate = async (
+    path: string,
+    directory: boolean,
+    side: 'source' | 'target'
+  ): Promise<Candidate | null> => {
     const info = await stat(path)
     if (directory ? !info.isDirectory() : !info.isFile() || info.size === 0) return null
     const id = physicalId(info, path)
@@ -245,6 +273,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       size: directory ? 0 : info.size,
       mtime: info.mtimeMs,
       ino: info.ino,
+      side,
       duplicate
     }
   }
@@ -292,7 +321,21 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   }
 
   try {
-    const walk = async (directory: string, depth: number): Promise<void> => {
+    /** 對方側的根路徑：走訪時不進入，交給對方側以自己的側別掃描 */
+    const foreignRoots = (root: string, side: 'source' | 'target'): Set<string> => {
+      const set = new Set<string>()
+      for (const [path, pathSide] of rootSides) {
+        if (path !== root && pathSide !== side) set.add(path)
+      }
+      return set
+    }
+
+    const walk = async (
+      directory: string,
+      depth: number,
+      side: 'source' | 'target',
+      foreign: Set<string>
+    ): Promise<void> => {
       checkCancel()
       let dirents
       try {
@@ -307,13 +350,14 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         if (!includeHidden && dirent.name.startsWith('.')) return null
         if (isExcluded(dirent.name, exclusions) || dirent.isSymbolicLink()) return null
         const path = join(directory, dirent.name)
+        if (foreign.has(path)) return null
         try {
           if (dirent.isDirectory()) {
             if (maxDepth !== null && depth >= maxDepth) return null
-            return { path, directory: true as const, item: await candidate(path, true) }
+            return { path, directory: true as const, item: await candidate(path, true, side) }
           }
           if (!dirent.isFile()) return null
-          return { path, directory: false as const, item: await candidate(path, false) }
+          return { path, directory: false as const, item: await candidate(path, false, side) }
         } catch (error) {
           dirtyDirs.push(directory)
           skip(path, error)
@@ -332,20 +376,21 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         if (!entry.item.duplicate) files.push(entry.item)
         if (includeFolders) folderPool.push(entry.item)
       }
-      for (const path of subdirs) await walk(path, depth + 1)
+      for (const path of subdirs) await walk(path, depth + 1, side, foreign)
       report(directory)
     }
 
     for (const root of roots) {
       checkCancel()
+      const side = rootSides.get(root) ?? 'source'
       try {
         const info = await stat(root)
         if (info.isDirectory()) {
-          const item = await candidate(root, true)
+          const item = await candidate(root, true, side)
           if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
-          await walk(root, 0)
+          await walk(root, 0, side, foreignRoots(root, side))
         } else if (info.isFile()) {
-          const item = await candidate(root, false)
+          const item = await candidate(root, false, side)
           if (item) {
             fileRoots.push(item)
             if (!item.duplicate) files.push(item)
@@ -379,7 +424,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         group.push(item)
         sizeGroups.set(key, group)
       }
-      const candidates = [...sizeGroups.values()].filter((group) => group.length > 1)
+      const candidates = [...sizeGroups.values()].filter(
+        (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
+      )
       phase = 'quick'
       processed = 0
       total = candidates.reduce((sum, group) => sum + group.length, 0)
@@ -401,7 +448,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         report(item.path)
       })
 
-      const fullCandidates = [...quickGroups.values()].filter((group) => group.length > 1)
+      const fullCandidates = [...quickGroups.values()].filter(
+        (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
+      )
       phase = 'hash'
       processed = 0
       total = fullCandidates.reduce((sum, group) => sum + group.length, 0)
@@ -423,6 +472,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         report(item.path)
       })
       for (const matches of fullGroups.values()) {
+        if (requireCrossSide && !hasBothSides(matches.map((match) => match.item))) continue
         addGroup(
           groups,
           'file',
@@ -465,6 +515,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         for (let index = lowerBound(prefix); index < pool.length; index += 1) {
           const item = pool[index]
           if (!item.path.startsWith(prefix)) break
+          // 巢狀的對方側根路徑不屬於此資料夾，避免把目標內容算進來源資料夾結構
+          if (item.side !== folder.side) continue
           if (memberIds.has(item.physicalId)) continue
           memberIds.add(item.physicalId)
           members.push(item)
@@ -481,7 +533,10 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       }
 
       // 第二層：只對結構相同的資料夾群組計算完整內容雜湊
-      const candidates = [...structural.values()].filter((entries) => entries.length > 1)
+      const candidates = [...structural.values()].filter(
+        (entries) =>
+          entries.length > 1 && (!requireCrossSide || hasBothSides(entries.map((entry) => entry.folder)))
+      )
       processed = 0
       total = candidates.reduce((sum, entries) => sum + entries.length, 0)
       report('', true)
@@ -583,6 +638,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       }
 
       for (const matches of folderGroups.values()) {
+        if (requireCrossSide && !hasBothSides(matches.items)) continue
         for (const item of matches.items) {
           checkCancel()
           try {
@@ -603,6 +659,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     return {
       jobId: '',
       sources: roots,
+      sourceRoots,
+      targetRoots,
       excludedSources,
       groups,
       skipped,

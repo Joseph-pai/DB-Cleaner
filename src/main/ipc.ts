@@ -561,10 +561,22 @@ export function registerIpc(): void {
     if (!request.includeFiles && !request.includeFolders) throw new Error('請至少選擇檔案或資料夾比對')
     const sources: string[] = []
     for (const source of request.sources) sources.push(await ensureAuthorized(source))
+    const sourceRoots: string[] = []
+    for (const source of Array.isArray(request.sourceRoots) && request.sourceRoots.length > 0
+      ? request.sourceRoots
+      : request.sources) {
+      sourceRoots.push(await ensureAuthorized(source))
+    }
+    const targetRoots: string[] = []
+    if (Array.isArray(request.targetRoots)) {
+      for (const target of request.targetRoots) targetRoots.push(await ensureAuthorized(target))
+    }
     return startCompare(
       event.sender,
       {
         sources,
+        sourceRoots,
+        targetRoots,
         exclusions: Array.isArray(request.exclusions) ? request.exclusions : [],
         includeHidden: Boolean(request.includeHidden),
         includeFiles: Boolean(request.includeFiles),

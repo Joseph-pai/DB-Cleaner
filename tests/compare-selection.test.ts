@@ -11,6 +11,7 @@ function item(path: string, physicalId: string, directory = false): CompareItem 
     size: 100,
     mtime: 0,
     isDirectory: directory,
+    side: 'source',
     members: [{ relativePath: 'file.txt', size: 100, hash: 'hash', physicalId }]
   }
 }

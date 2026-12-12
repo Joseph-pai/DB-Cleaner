@@ -184,6 +184,10 @@ export type ComparePhase = 'scan' | 'quick' | 'hash' | 'folders'
 
 export interface CompareRequest {
   sources: string[]
+  /** 來源側根路徑；未提供時視為與 sources 相同 */
+  sourceRoots?: string[]
+  /** 目標側根路徑；留空表示在來源內自我比對 */
+  targetRoots?: string[]
   exclusions: string[]
   includeHidden: boolean
   includeFiles: boolean
@@ -208,6 +212,8 @@ export interface CompareItem {
   size: number
   mtime: number
   isDirectory: boolean
+  /** 該項目屬於來源側或目標側 */
+  side: 'source' | 'target'
   members: CompareMember[]
   /** 未納入比對但刪除時會一併移除的檔案數（資料夾） */
   ignoredFiles?: number
@@ -238,6 +244,10 @@ export interface CompareProgress {
 export interface CompareResult {
   jobId: string
   sources: string[]
+  /** 來源側根路徑（結果頁顯示用） */
+  sourceRoots: string[]
+  /** 目標側根路徑；空陣列表示來源內自我比對 */
+  targetRoots: string[]
   excludedSources: string[]
   groups: CompareGroup[]
   skipped: SkippedItem[]
