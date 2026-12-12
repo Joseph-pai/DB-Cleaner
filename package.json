@@ -1,6 +1,6 @@
 {
   "name": "db-cleaner",
-  "version": "2.2.4",
+  "version": "2.2.5",
   "description": "本機與外接儲存裝置檔案整理與重複檔案清理桌面應用程式",
   "main": "./out/main/index.js",
   "author": "Joseph Pai",

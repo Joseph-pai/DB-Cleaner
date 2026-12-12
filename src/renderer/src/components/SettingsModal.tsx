@@ -53,6 +53,14 @@ export function SettingsModal({
     setDraft((current) => ({ ...current, protectedPaths: current.protectedPaths.filter((item) => item !== path) }))
   }
 
+  /** 恢復系統保護：移除該路徑的豁免 */
+  const restoreSystemProtection = (path: string) => {
+    setDraft((current) => ({
+      ...current,
+      systemProtectionExempt: current.systemProtectionExempt.filter((item) => item !== path)
+    }))
+  }
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card settings-card" onClick={(event) => event.stopPropagation()}>
@@ -140,6 +148,27 @@ export function SettingsModal({
                 <span title={path}>{path}</span>
                 <button className="btn small" onClick={() => removeProtected(path)}>
                   {t('settingsProtectedRemove')}
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="settings-row">
+          <div>
+            <strong>{t('settingsSystemProtectedTitle')}</strong>
+            <small>{t('settingsSystemProtectedHelp')}</small>
+          </div>
+        </div>
+        <div className="protected-list">
+          {draft.systemProtectionExempt.length === 0 ? (
+            <small className="empty-hint">{t('settingsSystemProtectedEmpty')}</small>
+          ) : (
+            draft.systemProtectionExempt.map((path) => (
+              <div className="protected-item" key={path}>
+                <span title={path}>{path}</span>
+                <button className="btn small" onClick={() => restoreSystemProtection(path)}>
+                  {t('settingsSystemProtectedRestore')}
                 </button>
               </div>
             ))

@@ -21,6 +21,7 @@ import type {
 } from '../shared/types'
 import { fileExtension } from '../shared/format'
 import { findProtected } from '../shared/protection'
+import { isProtectedPath } from '../shared/protected-path'
 import { DEFAULT_EXCLUSIONS } from '../shared/exclusions'
 import { ensureAuthorized, ensureMutable } from './authorization'
 import { listDevices } from './devices'
@@ -112,9 +113,13 @@ async function deviceForPath(target: string) {
 
 /** 保護清單內的項目（含其子項目與其上層）不可刪除或移動 */
 async function assertNotProtected(paths: string[]): Promise<void> {
-  const { protectedPaths } = await loadSettings()
-  if (protectedPaths.length === 0) return
-  const blocked = paths.filter((path) => findProtected(path, protectedPaths) !== null)
+  const { protectedPaths, systemProtectionExempt } = await loadSettings()
+  const deviceRoots = (await listDevices()).map((device) => device.path)
+  const blocked = paths.filter(
+    (path) =>
+      findProtected(path, protectedPaths) !== null ||
+      isProtectedPath(path, process.platform, deviceRoots, systemProtectionExempt)
+  )
   if (blocked.length > 0) {
     throw new Error(`受保護的項目不可刪除或移動：${blocked.slice(0, 3).join('、')}`)
   }
@@ -319,14 +324,16 @@ export function registerIpc(): void {
       throw new Error('無效的容量計算參數')
     }
     const result: Record<string, { files: number; bytes: number }> = {}
-    for (const path of removeNestedPaths(paths as string[])) {
-      try {
-        const resolved = await ensureAuthorized(path)
-        result[path] = await measureTree(resolved)
-      } catch {
-        result[path] = { files: 0, bytes: 0 }
-      }
-    }
+    await Promise.all(
+      removeNestedPaths(paths as string[]).map(async (path) => {
+        try {
+          const resolved = await ensureAuthorized(path)
+          result[path] = await measureTree(resolved)
+        } catch {
+          result[path] = { files: 0, bytes: 0 }
+        }
+      })
+    )
     return result
   })
 

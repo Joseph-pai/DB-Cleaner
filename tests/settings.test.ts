@@ -45,4 +45,12 @@ describe('sanitizeSettings', () => {
     expect(settings.protectedPaths).toEqual(['/Users/me/Keep', 'C:\\Data'])
     expect(sanitizeSettings(null).protectedPaths).toEqual([])
   })
+
+  it('系統保護豁免只保留絕對路徑並去重', () => {
+    const settings = sanitizeSettings({
+      systemProtectionExempt: ['/Applications/', '/Applications', 'relative', 7 as never]
+    })
+    expect(settings.systemProtectionExempt).toEqual(['/Applications'])
+    expect(sanitizeSettings(null).systemProtectionExempt).toEqual([])
+  })
 })

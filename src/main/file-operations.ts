@@ -1,4 +1,4 @@
-import { cp, lstat, mkdir, rename, rm, statfs } from 'node:fs/promises'
+import { cp, lstat, mkdir, opendir, rename, rm, statfs } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { ConflictPolicy, OperationItemResult } from '../shared/types'
 import { isPathWithin, normalizePath, removeNestedPaths } from './path-guard'
@@ -41,16 +41,56 @@ export interface TreeStats {
   bytes: number
 }
 
+/**
+ * 計算資料夾容量。以有界併發走訪，單一項目讀取失敗（無權限、已消失）只略過，
+ * 不讓整個計算失敗；避免 node_modules 這類大型資料夾卡住介面。
+ */
 export async function measureTree(target: string): Promise<TreeStats> {
-  const info = await lstat(target)
+  const info = await lstat(target).catch(() => null)
+  if (!info) return { files: 0, bytes: 0 }
   if (!info.isDirectory()) return { files: 1, bytes: info.isFile() ? info.size : 0 }
-  const { readdir } = await import('node:fs/promises')
+
   let files = 0
   let bytes = 0
-  for (const entry of await readdir(target, { withFileTypes: true })) {
-    const child = await measureTree(join(target, entry.name))
-    files += child.files
-    bytes += child.bytes
+  let queue = [target]
+  while (queue.length > 0) {
+    const batch = queue.splice(0, 32)
+    const results = await Promise.all(
+      batch.map(async (directory) => {
+        const partial: TreeStats & { subdirectories: string[] } = { files: 0, bytes: 0, subdirectories: [] }
+        let handle
+        try {
+          handle = await opendir(directory)
+        } catch {
+          return partial
+        }
+        try {
+          for await (const entry of handle) {
+            if (entry.isSymbolicLink()) continue
+            const child = join(directory, entry.name)
+            if (entry.isDirectory()) {
+              partial.subdirectories.push(child)
+            } else if (entry.isFile()) {
+              try {
+                const childInfo = await lstat(child)
+                partial.files += 1
+                partial.bytes += childInfo.size
+              } catch {
+                // 單一檔案讀取失敗不影響整體容量
+              }
+            }
+          }
+        } finally {
+          await handle.close().catch(() => undefined)
+        }
+        return partial
+      })
+    )
+    for (const result of results) {
+      files += result.files
+      bytes += result.bytes
+      if (result.subdirectories.length > 0) queue = queue.concat(result.subdirectories)
+    }
   }
   return { files, bytes }
 }

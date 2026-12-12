@@ -14,6 +14,8 @@ export interface AppSettings {
   customFileTypes: string[]
   /** 受保護的資料夾或檔案：不可刪除、移動，也不參與比對 */
   protectedPaths: string[]
+  /** 使用者手動解除的系統保護路徑（含其子項） */
+  systemProtectionExempt: string[]
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -22,7 +24,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoplayAudio: true,
   language: 'zh-TW',
   customFileTypes: [],
-  protectedPaths: []
+  protectedPaths: [],
+  systemProtectionExempt: []
 }
 
 /** 保護清單最多保留的路徑數量 */
@@ -55,7 +58,8 @@ export function sanitizeSettings(input: Partial<AppSettings> | null | undefined)
     autoplayAudio: booleanOr(input?.autoplayAudio, DEFAULT_SETTINGS.autoplayAudio),
     language: isLocale(input?.language) ? input.language : DEFAULT_SETTINGS.language,
     customFileTypes: sanitizeCustomTypes(input?.customFileTypes),
-    protectedPaths: sanitizeProtectedPaths(input?.protectedPaths)
+    protectedPaths: sanitizeProtectedPaths(input?.protectedPaths),
+    systemProtectionExempt: sanitizeProtectedPaths(input?.systemProtectionExempt)
   }
 }
 

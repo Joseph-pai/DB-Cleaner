@@ -5,6 +5,7 @@ import { DEFAULT_SETTINGS, type AppSettings } from '../../shared/settings'
 import { matchesKind, type FileKind } from '../../shared/file-kind'
 import { sortEntries } from '../../shared/sort'
 import { isSystemFile } from '../../shared/system-file'
+import { togglePathSelection } from '../../shared/selection'
 import { translate } from '../../shared/i18n'
 
 export interface ScanState {
@@ -34,6 +35,8 @@ interface AppState {
   loadingChildren: string[]
   activeEntry: FileEntry | null
   selection: string[]
+  /** 已勾選範圍內被單獨取消的子路徑 */
+  selectionExcludes: string[]
   showHidden: boolean
   showSystemFiles: boolean
   kindFilter: FileKind | 'all'
@@ -99,6 +102,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   loadingChildren: [],
   activeEntry: null,
   selection: [],
+  selectionExcludes: [],
   showHidden: false,
   showSystemFiles: false,
   kindFilter: 'all',
@@ -157,6 +161,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       loadingDir: true,
       dirError: null,
       selection: [],
+      selectionExcludes: [],
       activeEntry: null,
       nameQuery: '',
       deepSearch: { active: false, running: false, items: [], truncated: false }
@@ -216,15 +221,14 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   toggleChecked(path) {
-    set((state) => ({
-      selection: state.selection.includes(path)
-        ? state.selection.filter((item) => item !== path)
-        : [...state.selection, path]
-    }))
+    set((state) => {
+      const next = togglePathSelection(state.selection, state.selectionExcludes, path)
+      return { selection: next.includes, selectionExcludes: next.excludes }
+    })
   },
 
   setSelection(paths) {
-    set({ selection: paths })
+    set({ selection: paths, selectionExcludes: [] })
   },
 
   selectAllVisible() {
@@ -235,7 +239,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         matchesKind(entry.name, entry.isDirectory, kindFilter) &&
         (needle.length === 0 || entry.name.toLowerCase().includes(needle))
     )
-    set({ selection: visible.map((entry) => entry.path) })
+    set({ selection: visible.map((entry) => entry.path), selectionExcludes: [] })
   },
 
   setShowHidden(visible) {
@@ -245,6 +249,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       children: {},
       expanded: {},
       selection: [],
+      selectionExcludes: [],
       folderSizes: {},
       scan: { ...state.scan, status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null }
     }))
@@ -257,6 +262,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       children: {},
       expanded: {},
       selection: [],
+      selectionExcludes: [],
       folderSizes: {},
       scan: { ...state.scan, status: 'idle', jobId: null, progress: null, result: null, error: null, errorKind: null }
     }))
@@ -264,7 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setKindFilter(kind) {
-    set({ kindFilter: kind, selection: [] })
+    set({ kindFilter: kind, selection: [], selectionExcludes: [] })
   },
 
   setNameQuery(query) {

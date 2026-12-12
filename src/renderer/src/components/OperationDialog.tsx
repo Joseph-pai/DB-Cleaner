@@ -139,7 +139,6 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
 
   const confirmDisabled =
     busy ||
-    measuring ||
     (request.type === 'create-folder' && !name.trim()) ||
     (request.type === 'rename' && (!name.trim() || name === entries[0]?.name)) ||
     ((request.type === 'copy' || request.type === 'move') &&

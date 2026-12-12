@@ -254,7 +254,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .mode-placeholder strong { color: #465166; font-size: 17px; }
 
 /* Operation dialogs */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(23, 32, 51, .3); display: grid; place-items: center; z-index: 50; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(23, 32, 51, .3); display: grid; place-items: center; z-index: 70; }
 .modal-card { width: min(620px, calc(100vw - 80px)); max-height: calc(100vh - 100px); overflow-y: auto; background: #fff; border-radius: 14px; padding: 20px 22px; box-shadow: 0 24px 60px rgba(22, 32, 51, .22); }
 .modal-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
 .modal-heading strong { font-size: 18px; }

@@ -23,6 +23,7 @@ import {
 } from '../../shared/media'
 import { isProtectedPath } from '../../shared/protected-path'
 import { isProtected } from '../../shared/protection'
+import { isPathSelected, pathSelectionState, type SelectionState } from '../../shared/selection'
 import { type TranslationKey } from '../../shared/i18n'
 import { useAppStore } from './store'
 import { useI18n, type Translate } from './i18n'
@@ -110,6 +111,33 @@ function deviceForPath(devices: DeviceInfo[], cwd: string): DeviceInfo | undefin
     .sort((a, b) => b.path.length - a.path.length)[0]
 }
 
+function CheckBox({
+  state,
+  onChange,
+  className,
+  ariaLabel
+}: {
+  state: SelectionState
+  onChange: () => void
+  className?: string
+  ariaLabel: string
+}): ReactElement {
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = state === 'partial'
+  }, [state])
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className={className}
+      checked={state === 'full'}
+      onChange={onChange}
+      aria-label={ariaLabel}
+    />
+  )
+}
+
 function TreeRow({
   entry,
   depth,
@@ -123,12 +151,16 @@ function TreeRow({
   const children = useAppStore((state) => state.children[entry.path])
   const loading = useAppStore((state) => state.loadingChildren.includes(entry.path))
   const active = useAppStore((state) => state.activeEntry?.path === entry.path)
-  const checked = useAppStore((state) => state.selection.includes(entry.path))
+  const checkedState = useAppStore((state) =>
+    pathSelectionState(state.selection, state.selectionExcludes, entry.path)
+  )
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const systemExempt = useAppStore((state) => state.settings.systemProtectionExempt)
   const protectedItem =
-    isProtectedPath(entry.path, platform, devices.map((d) => d.path)) || isProtected(entry.path, protectedPaths)
+    isProtectedPath(entry.path, platform, devices.map((d) => d.path), systemExempt) ||
+    isProtected(entry.path, protectedPaths)
   const { t } = useI18n()
   const { toggleExpand, openDir, setActive, toggleChecked } = useAppStore.getState()
 
@@ -145,12 +177,11 @@ function TreeRow({
         >
           <Icon name="chevron" className="sm" />
         </button>
-        <input
-          type="checkbox"
+        <CheckBox
           className="tree-check"
-          checked={checked}
+          state={checkedState}
           onChange={() => toggleChecked(entry.path)}
-          aria-label={t('selectItem', { name: entry.name })}
+          ariaLabel={t('selectItem', { name: entry.name })}
         />
         <button
           className="tree-label"
@@ -230,6 +261,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const sort = useAppStore((state) => state.sort)
   const activeEntry = useAppStore((state) => state.activeEntry)
   const selection = useAppStore((state) => state.selection)
+  const selectionExcludes = useAppStore((state) => state.selectionExcludes)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
@@ -239,6 +271,7 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const systemExempt = useAppStore((state) => state.settings.systemProtectionExempt)
   const { openDir, setActive, toggleChecked, setSort, setSelection } = useAppStore.getState()
   const { t } = useI18n()
   const lastIndexRef = useRef<number | null>(null)
@@ -252,7 +285,14 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
       ),
     [listEntries, sort, kindFilter, nameQuery]
   )
-  const allSelected = sorted.length > 0 && sorted.every((entry) => selection.includes(entry.path))
+  const allState: SelectionState =
+    sorted.length === 0
+      ? 'none'
+      : sorted.every((entry) => isPathSelected(selection, selectionExcludes, entry.path))
+        ? 'full'
+        : sorted.some((entry) => pathSelectionState(selection, selectionExcludes, entry.path) !== 'none')
+          ? 'partial'
+          : 'none'
 
   const header = (key: SortKey, label: string, sortable = true) => (
     <th
@@ -291,12 +331,11 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
         <thead>
           <tr>
             <th>
-              <input
-                type="checkbox"
+              <CheckBox
                 className="table-check"
-                checked={allSelected}
-                onChange={() => setSelection(allSelected ? [] : sorted.map((entry) => entry.path))}
-                aria-label={t('selectAllAria')}
+                state={allState}
+                onChange={() => setSelection(allState === 'full' ? [] : sorted.map((entry) => entry.path))}
+                ariaLabel={t('selectAllAria')}
               />
             </th>
             {header('name', t('sortName'))}
@@ -308,12 +347,12 @@ function FileTable({ onPlay }: { onPlay: (entry: FileEntry) => void }): ReactEle
         <tbody>
           {sorted.map((entry) => {
             const icon = entryIcon(entry)
-            const checked = selection.includes(entry.path)
+            const checked = isPathSelected(selection, selectionExcludes, entry.path)
             const isActive = activeEntry?.path === entry.path
             const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
             const hidden = entry.name.startsWith('.')
             const protectedPath =
-              isProtectedPath(entry.path, platform, devices.map((device) => device.path)) ||
+              isProtectedPath(entry.path, platform, devices.map((device) => device.path), systemExempt) ||
               isProtected(entry.path, protectedPaths)
             const unsupported = previewSupport(entry) === 'unsupported'
             return (
@@ -389,6 +428,7 @@ function FileGrid({
   const sort = useAppStore((state) => state.sort)
   const activeEntry = useAppStore((state) => state.activeEntry)
   const selection = useAppStore((state) => state.selection)
+  const selectionExcludes = useAppStore((state) => state.selectionExcludes)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const loading = useAppStore((state) => state.loadingDir)
   const kindFilter = useAppStore((state) => state.kindFilter)
@@ -398,6 +438,7 @@ function FileGrid({
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
   const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const systemExempt = useAppStore((state) => state.settings.systemProtectionExempt)
   const { openDir, setActive, toggleChecked } = useAppStore.getState()
   const { t } = useI18n()
   const listEntries = deepSearch.active && nameQuery.trim() ? deepSearch.items : entries
@@ -434,7 +475,7 @@ function FileGrid({
       <div className="file-grid" style={{ '--thumb-size': `${thumbnailSize}px` } as CSSProperties}>
         {sorted.map((entry) => {
           const icon = entryIcon(entry)
-          const checked = selection.includes(entry.path)
+          const checked = isPathSelected(selection, selectionExcludes, entry.path)
           const isActive = activeEntry?.path === entry.path
           const size = entry.isDirectory ? folderSizes[entry.path] : entry.size
           const activate = () => {
@@ -476,7 +517,7 @@ function FileGrid({
               </div>
               <strong className="grid-name">{entry.name}</strong>
               {deepActive ? <span className="file-location">{parentLabel(entry.path, cwd)}</span> : null}
-              {isProtectedPath(entry.path, platform, devices.map((d) => d.path)) ||
+              {isProtectedPath(entry.path, platform, devices.map((d) => d.path), systemExempt) ||
               isProtected(entry.path, protectedPaths) ? (
                 <span className="badge red">{t('badgeProtected')}</span>
               ) : null}
@@ -504,15 +545,12 @@ function Inspector({
   const folderSizes = useAppStore((state) => state.folderSizes)
   const platform = useAppStore((state) => state.platform)
   const devices = useAppStore((state) => state.devices)
+  const systemExempt = useAppStore((state) => state.settings.systemProtectionExempt)
   const { t } = useI18n()
   const icon = activeEntry ? entryIcon(activeEntry) : null
   const hidden = Boolean(activeEntry?.name.startsWith('.'))
   const protectedPath = activeEntry
-    ? isProtectedPath(
-        activeEntry.path,
-        platform,
-        devices.map((device) => device.path)
-      )
+    ? isProtectedPath(activeEntry.path, platform, devices.map((device) => device.path), systemExempt)
     : false
   const unsupported = activeEntry ? previewSupport(activeEntry) === 'unsupported' : false
 
@@ -615,17 +653,20 @@ function StatusBar({
   const scan = useAppStore((state) => state.scan)
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
+  const selectionExcludes = useAppStore((state) => state.selectionExcludes)
   const skippedCount = useAppStore((state) => state.skippedCount)
   const folderSizes = useAppStore((state) => state.folderSizes)
   const compareSummary = useAppStore((state) => state.compareSummary)
   const cancelScan = useAppStore((state) => state.cancelScan)
   const { t } = useI18n()
 
+  const selectedVisible = useMemo(
+    () => entries.filter((entry) => isPathSelected(selection, selectionExcludes, entry.path)),
+    [entries, selection, selectionExcludes]
+  )
   const selectedBytes = useMemo(() => {
-    return entries
-      .filter((entry) => selection.includes(entry.path))
-      .reduce((total, entry) => total + (entry.size ?? folderSizes[entry.path] ?? 0), 0)
-  }, [entries, selection, folderSizes])
+    return selectedVisible.reduce((total, entry) => total + (entry.size ?? folderSizes[entry.path] ?? 0), 0)
+  }, [selectedVisible, folderSizes])
 
   return (
     <div className="statusbar">
@@ -713,8 +754,8 @@ function StatusBar({
               {t('unreadableCount', { count: skippedCount })}
             </button>
           ) : null}
-          <span>{t('selectedSummary', { count: selection.length })}</span>
-          <span>{t('selectedBytes', { value: selection.length > 0 ? formatBytes(selectedBytes) : '—' })}</span>
+          <span>{t('selectedSummary', { count: selectedVisible.length })}</span>
+          <span>{t('selectedBytes', { value: selectedVisible.length > 0 ? formatBytes(selectedBytes) : '—' })}</span>
         </>
       ) : null}
     </div>
@@ -807,12 +848,14 @@ export default function App(): ReactElement {
   const scan = useAppStore((state) => state.scan)
   const entries = useAppStore((state) => state.entries)
   const selection = useAppStore((state) => state.selection)
+  const selectionExcludes = useAppStore((state) => state.selectionExcludes)
   const activeEntry = useAppStore((state) => state.activeEntry)
   const showHidden = useAppStore((state) => state.showHidden)
   const showSystemFiles = useAppStore((state) => state.showSystemFiles)
   const kindFilter = useAppStore((state) => state.kindFilter)
   const autoplayAudio = useAppStore((state) => state.settings.autoplayAudio)
   const protectedPaths = useAppStore((state) => state.settings.protectedPaths)
+  const systemExempt = useAppStore((state) => state.settings.systemProtectionExempt)
   const saveSettings = useAppStore((state) => state.saveSettings)
   const nameQuery = useAppStore((state) => state.nameQuery)
   const setNameQuery = useAppStore((state) => state.setNameQuery)
@@ -1003,18 +1046,51 @@ export default function App(): ReactElement {
   const operationEntries =
     selection.length > 0
       ? selection.map((path) => entryLookup.get(path)).filter((entry): entry is FileEntry => Boolean(entry))
-      : activeEntry
-        ? [activeEntry]
-        : []
+      : []
+  const selectedCount = entries.filter((entry) => isPathSelected(selection, selectionExcludes, entry.path)).length
   const operationEntriesRef = useRef<FileEntry[]>([])
   operationEntriesRef.current = operationEntries
 
-  /** 將目前選取項目加入保護清單（不重複加入） */
+  const selectedPaths = operationEntries.map((entry) => entry.path)
+  const deviceRoots = devices.map((device) => device.path)
+  const covers = (root: string, path: string) =>
+    path === root || path.startsWith(`${root}/`) || path.startsWith(`${root}\\`)
+  /** 選取項目是否全部已受保護（含系統保護） */
+  const allProtectedSelected =
+    selectedPaths.length > 0 &&
+    selectedPaths.every(
+      (path) =>
+        isProtected(path, protectedPaths) || isProtectedPath(path, platform, deviceRoots, systemExempt)
+    )
+
+  /** 加入保護清單（已在保護範圍內的不重複加入） */
   const protectSelection = async () => {
-    const additions = operationEntries.map((entry) => entry.path).filter((path) => !protectedPaths.includes(path))
+    const additions = selectedPaths.filter((path) => !isProtected(path, protectedPaths))
     if (additions.length === 0) return
     try {
       await saveSettings({ protectedPaths: [...protectedPaths, ...additions] })
+    } catch {
+      // 設定儲存失敗不影響瀏覽操作
+    }
+  }
+
+  /** 解除保護：移除使用者保護清單，並將系統保護路徑加入豁免 */
+  const unprotectSelection = async () => {
+    if (selectedPaths.length === 0) return
+    const nextProtected = protectedPaths.filter(
+      (root) => !selectedPaths.some((path) => covers(root, path) || covers(path, root))
+    )
+    const nextExempt = [...systemExempt]
+    for (const path of selectedPaths) {
+      if (
+        isProtectedPath(path, platform, deviceRoots, nextExempt) &&
+        !nextExempt.some((root) => covers(root, path))
+      ) {
+        nextExempt.push(path)
+      }
+    }
+    try {
+      await saveSettings({ protectedPaths: nextProtected, systemProtectionExempt: nextExempt })
     } catch {
       // 設定儲存失敗不影響瀏覽操作
     }
@@ -1208,11 +1284,11 @@ export default function App(): ReactElement {
               <button
                 className="btn"
                 disabled={operationEntries.length === 0}
-                onClick={() => void protectSelection()}
-                title={t('protectAction')}
+                onClick={() => void (allProtectedSelected ? unprotectSelection() : protectSelection())}
+                title={allProtectedSelected ? t('unprotectAction') : t('protectAction')}
               >
                 <Icon name="shield" className="sm" />
-                {t('protectAction')}
+                {allProtectedSelected ? t('unprotectAction') : t('protectAction')}
               </button>
               <span className="toolbar-sep" />
               <div className="search-box">
@@ -1321,7 +1397,7 @@ export default function App(): ReactElement {
             <div className="file-meta-bar">
               <strong>{t('itemCount', { count: entries.length.toLocaleString() })}</strong>
               <span>·</span>
-              <span>{t('selectedCount', { count: selection.length })}</span>
+              <span>{t('selectedCount', { count: selectedCount })}</span>
             </div>
 
             {viewMode === 'grid' ? (
