@@ -3,12 +3,13 @@ import {
   compareSelectionState,
   selectionPaths,
   toggleCompareSelection,
-  type CompareSelectionEntry
+  emptyCompareSelection,
+  type CompareSelection
 } from '../src/shared/compare-tree'
 
 describe('compareSelectionState', () => {
   it('自己或父層被選時為 full，只有子項目被選時為 partial', () => {
-    const selection: CompareSelectionEntry[] = [{ path: '/Volumes/Photos', isDirectory: true }]
+    const selection: CompareSelection = { includes: [{ path: '/Volumes/Photos', isDirectory: true }], excludes: [] }
 
     expect(compareSelectionState(selection, '/Volumes/Photos')).toBe('full')
     expect(compareSelectionState(selection, '/Volumes/Photos/2024')).toBe('full')
@@ -17,17 +18,30 @@ describe('compareSelectionState', () => {
   })
 
   it('避免 /foo 誤配 /foobar', () => {
-    const selection: CompareSelectionEntry[] = [{ path: '/Volumes/foo', isDirectory: true }]
+    const selection: CompareSelection = { includes: [{ path: '/Volumes/foo', isDirectory: true }], excludes: [] }
     expect(compareSelectionState(selection, '/Volumes/foobar')).toBe('none')
+  })
+
+  it('被 excludes 涵蓋的路徑為 none', () => {
+    const selection: CompareSelection = {
+      includes: [{ path: '/Volumes/Photos', isDirectory: true }],
+      excludes: ['/Volumes/Photos/2024']
+    }
+    expect(compareSelectionState(selection, '/Volumes/Photos/2024')).toBe('none')
+    expect(compareSelectionState(selection, '/Volumes/Photos/2024/sub')).toBe('none')
+    expect(compareSelectionState(selection, '/Volumes/Photos/2025')).toBe('full')
   })
 })
 
 describe('toggleCompareSelection', () => {
   it('勾選資料夾會移除其下已選的子項目', () => {
-    const selection: CompareSelectionEntry[] = [
-      { path: '/Volumes/Photos/2024', isDirectory: true },
-      { path: '/Volumes/Music', isDirectory: true }
-    ]
+    const selection: CompareSelection = {
+      includes: [
+        { path: '/Volumes/Photos/2024', isDirectory: true },
+        { path: '/Volumes/Music', isDirectory: true }
+      ],
+      excludes: []
+    }
 
     expect(selectionPaths(toggleCompareSelection(selection, '/Volumes/Photos', true))).toEqual([
       '/Volumes/Music',
@@ -35,14 +49,34 @@ describe('toggleCompareSelection', () => {
     ])
   })
 
-  it('取消勾選資料夾會移除父層選擇', () => {
-    const selection: CompareSelectionEntry[] = [{ path: '/Volumes/Photos', isDirectory: true }]
-    expect(toggleCompareSelection(selection, '/Volumes/Photos/2024', true)).toEqual([])
+  it('點擊父層下的子項只排除該子項，其父層仍選取', () => {
+    const selection: CompareSelection = { includes: [{ path: '/Volumes/Photos', isDirectory: true }], excludes: [] }
+    const next = toggleCompareSelection(selection, '/Volumes/Photos/2024', true)
+    expect(next.includes).toEqual([{ path: '/Volumes/Photos', isDirectory: true }])
+    expect(next.excludes).toEqual(['/Volumes/Photos/2024'])
+    expect(compareSelectionState(next, '/Volumes/Photos/2024')).toBe('none')
+    expect(compareSelectionState(next, '/Volumes/Photos/2025')).toBe('full')
+  })
+
+  it('再次點擊被排除的子項可重新納入', () => {
+    const selection: CompareSelection = {
+      includes: [{ path: '/Volumes/Photos', isDirectory: true }],
+      excludes: ['/Volumes/Photos/2024']
+    }
+    const next = toggleCompareSelection(selection, '/Volumes/Photos/2024', true)
+    expect(next.excludes).toEqual([])
+    expect(compareSelectionState(next, '/Volumes/Photos/2024')).toBe('full')
+  })
+
+  it('直接點擊已選取的根節點會取消選取', () => {
+    const selection: CompareSelection = { includes: [{ path: '/Volumes/Photos', isDirectory: true }], excludes: [] }
+    const next = toggleCompareSelection(selection, '/Volumes/Photos', true)
+    expect(next).toEqual(emptyCompareSelection)
   })
 
   it('可勾選單一檔案作為參考檔案', () => {
-    const selection = toggleCompareSelection([], '/Volumes/Photos/a.jpg', false)
-    expect(selection).toEqual([{ path: '/Volumes/Photos/a.jpg', isDirectory: false }])
+    const selection = toggleCompareSelection(emptyCompareSelection, '/Volumes/Photos/a.jpg', false)
+    expect(selection.includes).toEqual([{ path: '/Volumes/Photos/a.jpg', isDirectory: false }])
     expect(compareSelectionState(selection, '/Volumes/Photos/a.jpg')).toBe('full')
   })
 })

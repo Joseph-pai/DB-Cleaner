@@ -42,18 +42,22 @@ describe('compareRoots 資料夾未納入內容', () => {
 })
 
 describe('compareRoots 檔案比對', () => {
-  it('同內容不同檔名與 mtime 仍列為重複，排除同大小不同內容與 0 byte', async () => {
-    await writeFile(join(root, 'a.txt'), 'same-content')
-    await writeFile(join(root, 'renamed.bin'), 'same-content')
-    await writeFile(join(root, 'different.txt'), 'DIFF-CONTENT')
-    await writeFile(join(root, 'empty.txt'), '')
-    await utimes(join(root, 'renamed.bin'), new Date('2020-01-01'), new Date('2020-01-01'))
+  it('同內容同檔名同時間列為重複，排除同大小不同內容與 0 byte', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await writeFile(join(root, 'one', 'a.txt'), 'same-content')
+    await writeFile(join(root, 'two', 'a.txt'), 'same-content')
+    await writeFile(join(root, 'one', 'different.txt'), 'DIFF-CONTENT')
+    await writeFile(join(root, 'two', 'empty.txt'), '')
+    const date = new Date('2024-03-01T00:00:00Z')
+    await utimes(join(root, 'one', 'a.txt'), date, date)
+    await utimes(join(root, 'two', 'a.txt'), date, date)
 
     const result = await compareRoots([root], { includeFolders: false })
 
     expect(result.groups).toHaveLength(1)
-    expect(result.groups[0].items.map((item) => item.name).sort()).toEqual(['a.txt', 'renamed.bin'])
-    expect(result.groups[0].nameDiffers).toBe(true)
+    expect(result.groups[0].items.map((item) => item.name)).toEqual(['a.txt', 'a.txt'])
+    expect(result.groups[0].nameDiffers).toBe(false)
     expect(result.groups[0].items).toHaveLength(2)
   })
 
@@ -80,20 +84,29 @@ describe('compareRoots 檔案比對', () => {
     const first = Buffer.alloc(192 * 1024, 1)
     const differentMiddle = Buffer.from(first)
     differentMiddle[80 * 1024] = 9
-    await writeFile(join(root, 'a.bin'), first)
-    await writeFile(join(root, 'copy.bin'), first)
-    await writeFile(join(root, 'different.bin'), differentMiddle)
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await mkdir(join(root, 'three'))
+    await writeFile(join(root, 'one', 'data.bin'), first)
+    await writeFile(join(root, 'two', 'data.bin'), first)
+    await writeFile(join(root, 'three', 'data.bin'), differentMiddle)
 
     const result = await compareRoots([root], { includeFolders: false })
 
     expect(result.groups).toHaveLength(1)
-    expect(result.groups[0].items.map((item) => item.name).sort()).toEqual(['a.bin', 'copy.bin'])
+    expect(result.groups[0].items).toHaveLength(2)
+    expect(new Set(result.groups[0].items.map((item) => item.path))).toEqual(
+      new Set([join(root, 'one', 'data.bin'), join(root, 'two', 'data.bin')])
+    )
   })
 
   it('同 inode 只保留一份實體項目', async () => {
-    const first = join(root, 'a.txt')
-    const hardlink = join(root, 'hardlink.txt')
-    const copy = join(root, 'copy.txt')
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await mkdir(join(root, 'three'))
+    const first = join(root, 'one', 'a.txt')
+    const hardlink = join(root, 'two', 'a.txt')
+    const copy = join(root, 'three', 'a.txt')
     await writeFile(first, 'same-content')
     await link(first, hardlink)
     await writeFile(copy, 'same-content')
@@ -105,8 +118,10 @@ describe('compareRoots 檔案比對', () => {
   })
 
   it('快取在第二次比對重用，取消會中止工作', async () => {
-    await writeFile(join(root, 'a.txt'), 'same-content')
-    await writeFile(join(root, 'b.txt'), 'same-content')
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await writeFile(join(root, 'one', 'a.txt'), 'same-content')
+    await writeFile(join(root, 'two', 'a.txt'), 'same-content')
     const cachePath = join(root, 'cache.json')
     await compareRoots([root], { includeFolders: false, cachePath })
     const cached = await compareRoots([root], { includeFolders: false, cachePath })
@@ -132,8 +147,10 @@ describe('compareRoots 檔案比對', () => {
   })
 
   it('指定併發上限仍產生相同結果', async () => {
-    await writeFile(join(root, 'a.txt'), 'same-content')
-    await writeFile(join(root, 'b.txt'), 'same-content')
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await writeFile(join(root, 'one', 'a.txt'), 'same-content')
+    await writeFile(join(root, 'two', 'a.txt'), 'same-content')
 
     const result = await compareRoots([root], { includeFolders: false, concurrency: 2 })
 
@@ -225,12 +242,13 @@ describe('compareRoots 來源與目標', () => {
     const target = join(root, 'dst')
     await mkdir(source)
     await mkdir(target)
+    await mkdir(join(target, 'sub'))
     await writeFile(join(source, 'a.txt'), 'same-content')
-    await writeFile(join(target, 'b.txt'), 'same-content')
-    await writeFile(join(target, 'c.txt'), 'same-content')
-    // 只存在於目標的兩個同內容檔案，不應成為比對結果
+    await writeFile(join(target, 'a.txt'), 'same-content')
+    await writeFile(join(target, 'sub', 'a.txt'), 'same-content')
+    // 只存在於目標的兩個同內容檔案（同名），不應成為比對結果
     await writeFile(join(target, 'd.txt'), 'target-only')
-    await writeFile(join(target, 'e.txt'), 'target-only')
+    await writeFile(join(target, 'sub', 'd.txt'), 'target-only')
 
     const result = await compareRoots([source, target], {
       sourceRoots: [source],
