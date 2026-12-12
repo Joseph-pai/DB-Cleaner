@@ -49,6 +49,17 @@ describe('validateCompareSelection', () => {
     expect(blocked.selectedBytes).toBe(100)
   })
 
+  it('目標側群組共用同一實體時不阻擋（來源副本不在清單中）', () => {
+    const first = { ...item('/t/a', 'shared'), side: 'target' as const }
+    const second = { ...item('/t/b', 'shared'), side: 'target' as const }
+    const groups = [group('g1', [first]), group('g2', [second])]
+
+    const result = validateCompareSelection(groups, {}, ['/t/a', '/t/b'])
+
+    expect(result.valid).toBe(true)
+    expect(result.errors).toEqual([])
+  })
+
   it('未勾選清理的群組不需要先指定主要保留', () => {
     const groups = [group('g1', [item('/a', 'a'), item('/b', 'b')]), group('g2', [item('/c', 'c'), item('/d', 'd')])]
 

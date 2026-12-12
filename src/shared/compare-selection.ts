@@ -65,7 +65,12 @@ export function validateCompareSelection(
       }
     }
   }
+  const sourceGroups = new Set(
+    groups.filter((group) => group.items.some((item) => item.side === 'source')).map((group) => group.id)
+  )
   for (const [id, occurrences] of physicalOccurrences) {
+    // 全部出現在目標側群組時，來源／保護副本不在清單中，仍保有原始檔
+    if (occurrences.every((occurrence) => !sourceGroups.has(occurrence.groupId))) continue
     if (occurrences.length > 1 && occurrences.every((occurrence) => occurrence.selected)) {
       errors.push(`實體檔案 ${id} 的所有參照都被選取，必須保留一份`)
       for (const occurrence of occurrences) invalidGroups.add(occurrence.groupId)

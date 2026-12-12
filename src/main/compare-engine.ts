@@ -9,6 +9,7 @@ import type {
   ComparePhase,
   CompareRequest,
   CompareResult,
+  IgnoredEntry,
   SkipReason,
   SkippedItem
 } from '../shared/types'
@@ -593,9 +594,12 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           report(folder.path)
         })
       }
-      const measureIgnored = async (folderPath: string): Promise<{ files: number; bytes: number }> => {
+      const measureIgnored = async (
+        folderPath: string
+      ): Promise<{ files: number; bytes: number; items: IgnoredEntry[] }> => {
         let files = 0
         let bytes = 0
+        const items: IgnoredEntry[] = []
         const measureAll = async (directory: string): Promise<void> => {
           checkCancel()
           let dirents
@@ -636,11 +640,14 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             const excluded = isExcluded(dirent.name, exclusions)
             if (dirent.isSymbolicLink()) {
               files += 1
+              items.push({ path, size: 0, isDirectory: false })
               continue
             }
             if (dirent.isDirectory()) {
-              if (hidden || excluded) await measureAll(path)
-              else await walk(path)
+              if (hidden || excluded) {
+                items.push({ path, size: 0, isDirectory: true })
+                await measureAll(path)
+              } else await walk(path)
               continue
             }
             if (!dirent.isFile()) continue
@@ -648,14 +655,18 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
               const info = await stat(path).catch(() => null)
               files += 1
               bytes += info?.size ?? 0
+              items.push({ path, size: info?.size ?? 0, isDirectory: false })
               continue
             }
             const info = await stat(path).catch(() => null)
-            if (info && info.size === 0) files += 1
+            if (info && info.size === 0) {
+              files += 1
+              items.push({ path, size: 0, isDirectory: false })
+            }
           }
         }
         await walk(folderPath)
-        return { files, bytes }
+        return { files, bytes, items }
       }
 
       for (const matches of folderGroups.values()) {
@@ -668,10 +679,12 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             const ignored = await measureIgnored(item.path)
             item.ignoredFiles = ignored.files
             item.ignoredBytes = ignored.bytes
+            item.ignoredItems = ignored.items
           } catch (error) {
             if (error instanceof CompareCancelledError) throw error
             item.ignoredFiles = 0
             item.ignoredBytes = 0
+            item.ignoredItems = []
           }
         }
         addGroup(groups, 'folder', matches.hash, shown, matches.items.length)

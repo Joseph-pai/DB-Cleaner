@@ -15,6 +15,7 @@ import type { TranslationKey } from '../../../shared/i18n'
 import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
 import { validateCompareSelection } from '../../../shared/compare-selection'
+import { buildCleanupPlan, hasExtraContent, type ExtraContentAction } from '../../../shared/cleanup-plan'
 import { sortCompareGroups, type CompareSort } from '../../../shared/compare-sort'
 import {
   emptyCompareSelection,
@@ -35,6 +36,7 @@ import { useI18n } from '../i18n'
 import { CompareTree } from './CompareTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
+import { ExtraContentDialog } from './ExtraContentDialog'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -251,6 +253,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [typeError, setTypeError] = useState('')
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
+  const [extraDialog, setExtraDialog] = useState<CompareItem[] | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
   const jobRef = useRef<string | null>(null)
   /** jobId 尚未回傳前就按下取消，取得 jobId 後必須立刻補送取消 */
@@ -487,6 +490,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
 
   const openOperation = (type: 'move' | 'delete') => {
     if (!validation.valid) return
+    // 刪除含額外內容的資料夾時，先讓使用者決定保留／刪除／搬移
+    if (type === 'delete') {
+      const withExtra = validation.selectedItems.filter(hasExtraContent)
+      if (withExtra.length > 0) {
+        setExtraDialog(withExtra)
+        return
+      }
+    }
     const ignored = Object.fromEntries(
       validation.selectedItems
         .filter((item) => item.isDirectory && (item.ignoredFiles ?? 0) > 0)
@@ -497,6 +508,28 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       entries: validation.selectedItems.map(toFileEntry),
       guard: buildOperationGuard(groups, keeps, selected),
       ignored
+    })
+  }
+
+  const confirmExtra = async (actions: Record<string, ExtraContentAction>, destination: string) => {
+    const plan = buildCleanupPlan(validation.selectedItems, actions)
+    if (plan.movePaths.length > 0) {
+      const batch = await window.api.moveItems({
+        sources: plan.movePaths,
+        destination,
+        conflict: 'rename'
+      })
+      const failed = batch.results.find((result) => result.status === 'failed')
+      if (failed) {
+        throw new Error(t('extraMoveFailed', { message: failed.message ?? '' }))
+      }
+    }
+    setExtraDialog(null)
+    setOperation({
+      type: 'delete',
+      entries: plan.deleteEntries,
+      guard: buildOperationGuard(groups, keeps, selected),
+      ignored: {}
     })
   }
 
@@ -831,6 +864,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             ) : null}
           </div>
         </div>
+      ) : null}
+
+      {extraDialog ? (
+        <ExtraContentDialog
+          folders={extraDialog}
+          onCancel={() => setExtraDialog(null)}
+          onConfirm={confirmExtra}
+        />
       ) : null}
 
       {operation ? (

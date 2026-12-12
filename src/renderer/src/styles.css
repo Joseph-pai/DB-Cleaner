@@ -279,6 +279,17 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .permanent-box p { font-size: 13px; line-height: 1.6; margin: 7px 0; }
 .permanent-paths { max-height: 100px; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; }
 .modal-card .notice { margin: 12px 0 0; }
+/* 額外內容處理 */
+.extra-modal { width: min(760px, calc(100vw - 80px)); }
+.extra-list { display: flex; flex-direction: column; gap: 10px; max-height: 46vh; overflow-y: auto; }
+.extra-row { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.extra-head { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.extra-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #3d4a60; }
+.extra-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.extra-choice { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; cursor: pointer; }
+.extra-choice.active { border-color: #4077ef; background: #eef3ff; color: #2554c8; font-weight: 600; }
+.extra-details { margin-top: 8px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.extra-details summary { cursor: pointer; }
 
 /* Settings */
 .settings-card { width: min(560px, calc(100vw - 80px)); }

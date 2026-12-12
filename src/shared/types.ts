@@ -221,6 +221,13 @@ export interface CompareMember {
   physicalId: string
 }
 
+/** 資料夾內未納入比對、刪除時會受影響的項目 */
+export interface IgnoredEntry {
+  path: string
+  size: number
+  isDirectory: boolean
+}
+
 export interface CompareItem {
   path: string
   realPath: string
@@ -236,6 +243,8 @@ export interface CompareItem {
   ignoredFiles?: number
   /** 未納入比對但刪除時會一併移除的容量（資料夾） */
   ignoredBytes?: number
+  /** 未納入比對的項目清單（用於保留／刪除／移動的判斷） */
+  ignoredItems?: IgnoredEntry[]
 }
 
 export interface CompareGroup {
