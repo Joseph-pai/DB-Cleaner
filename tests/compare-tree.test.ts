@@ -31,6 +31,14 @@ describe('compareSelectionState', () => {
     expect(compareSelectionState(selection, '/Volumes/Photos/2024/sub')).toBe('none')
     expect(compareSelectionState(selection, '/Volumes/Photos/2025')).toBe('full')
   })
+
+  it('頂層裝置節點不因子孫被勾選而顯示半選', () => {
+    const selection: CompareSelection = { includes: [{ path: '/Volumes/JOHNNY', isDirectory: true }], excludes: [] }
+
+    expect(compareSelectionState(selection, '/', false)).toBe('none')
+    expect(compareSelectionState(selection, '/Volumes', false)).toBe('none')
+    expect(compareSelectionState(selection, '/Volumes/JOHNNY', false)).toBe('full')
+  })
 })
 
 describe('toggleCompareSelection', () => {
@@ -78,5 +86,11 @@ describe('toggleCompareSelection', () => {
     const selection = toggleCompareSelection(emptyCompareSelection, '/Volumes/Photos/a.jpg', false)
     expect(selection.includes).toEqual([{ path: '/Volumes/Photos/a.jpg', isDirectory: false }])
     expect(compareSelectionState(selection, '/Volumes/Photos/a.jpg')).toBe('full')
+  })
+
+  it('勾選外接磁碟後，本機磁碟仍為未勾選', () => {
+    const selection = toggleCompareSelection(emptyCompareSelection, '/Volumes/JOHNNY', true)
+    expect(compareSelectionState(selection, '/', false)).toBe('none')
+    expect(compareSelectionState(selection, '/Volumes/JOHNNY', false)).toBe('full')
   })
 })

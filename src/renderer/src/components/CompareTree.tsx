@@ -11,6 +11,8 @@ interface TreeNodeProps {
   selection: CompareSelection
   includeHidden: boolean
   disabled: boolean
+  /** 頂層裝置節點：不因子孫被勾選而顯示半選 */
+  standalone?: boolean
   onToggle: (node: CompareSelectionEntry) => void
 }
 
@@ -21,13 +23,14 @@ function TreeNode({
   selection,
   includeHidden,
   disabled,
+  standalone = false,
   onToggle
 }: TreeNodeProps): ReactElement {
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const { t } = useI18n()
-  const state = compareSelectionState(selection, path)
+  const state = compareSelectionState(selection, path, !standalone)
 
   // 隱藏檔設定改變後，已載入的子項目需要重新取得
   useEffect(() => {
@@ -141,6 +144,7 @@ export function CompareTree({
             selection={selection}
             includeHidden={includeHidden}
             disabled={disabled}
+            standalone
             onToggle={onToggle}
           />
         ))}

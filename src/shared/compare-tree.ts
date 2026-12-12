@@ -21,11 +21,20 @@ function isExcluded(excludes: string[], path: string): boolean {
   return excludes.some((ex) => isSameOrWithin(ex, path))
 }
 
-/** 勾選狀態：自己或父層被 includes 涵蓋且未被排除為 full；只有子項目被 includes 為 partial */
-export function compareSelectionState(selection: CompareSelection, path: string): CompareSelectionState {
+/**
+ * 勾選狀態：自己或父層被 includes 涵蓋且未被排除為 full；只有子項目被 includes 為 partial。
+ * includeDescendants 為 false 時用於頂層裝置節點（如 JOHNNY），
+ * 避免其他裝置位於其路徑之下時被誤判為半選。
+ */
+export function compareSelectionState(
+  selection: CompareSelection,
+  path: string,
+  includeDescendants = true
+): CompareSelectionState {
   const { includes, excludes } = selection
   if (isExcluded(excludes, path)) return 'none'
   if (includes.some((entry) => isSameOrWithin(entry.path, path))) return 'full'
+  if (!includeDescendants) return 'none'
   const hasIncludedDescendant = includes.some(
     (entry) => isSameOrWithin(path, entry.path) && !isExcluded(excludes, entry.path)
   )
