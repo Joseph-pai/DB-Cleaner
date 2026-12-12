@@ -826,6 +826,13 @@ export default function App(): ReactElement {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [skippedOpen, setSkippedOpen] = useState(false)
   const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
+  const [version, setVersion] = useState('')
+  useEffect(() => {
+    void window.api
+      .appInfo()
+      .then((info) => setVersion(info.version))
+      .catch(() => {})
+  }, [])
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [operationMessage, setOperationMessage] = useState('')
   const [viewMode, setViewMode] = useState<'list' | 'grid'>(() =>
@@ -1123,7 +1130,10 @@ export default function App(): ReactElement {
         <div className="brand">
           <div className="brand-mark">DB</div>
           <div>
-            <div className="brand-name">DB-Cleaner</div>
+            <div className="brand-name">
+              DB-Cleaner
+              {version ? <span className="brand-version">v{version}</span> : null}
+            </div>
             <div className="brand-sub">{t('appSubtitle')}</div>
           </div>
         </div>

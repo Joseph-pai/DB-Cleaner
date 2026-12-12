@@ -118,7 +118,7 @@ function GroupCard({
   expanded: boolean
   invalid: boolean
   devices: DeviceInfo[]
-  onKeep: (path: string) => void
+  onKeep: (path: string | null) => void
   onSelect: (path: string) => void
   onExpand: () => void
 }): ReactElement {
@@ -158,6 +158,10 @@ function GroupCard({
                   name={`keep-${group.id}`}
                   checked={isKeep}
                   onChange={() => onKeep(item.path)}
+                  onClick={() => {
+                    // 再次點擊已選取的主要保留可取消
+                    if (isKeep) onKeep(null)
+                  }}
                   aria-label={t('compareKeepAria', { path: item.path })}
                 />
                 <span className={isKeep ? 'badge green' : 'badge gray'}>
@@ -184,7 +188,7 @@ function GroupCard({
                   <input
                     type="checkbox"
                     checked={selected.includes(item.path)}
-                    disabled={!keep || isKeep}
+                    disabled={isKeep || (group.items.length > 1 && !keep)}
                     onChange={() => onSelect(item.path)}
                   />
                   {t('compareClean')}
@@ -792,8 +796,15 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             devices={devices}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
-              setKeeps((current) => ({ ...current, [group.id]: path }))
-              setSelected((current) => current.filter((item) => item !== path))
+              setKeeps((current) => {
+                if (!path) {
+                  const next = { ...current }
+                  delete next[group.id]
+                  return next
+                }
+                return { ...current, [group.id]: path }
+              })
+              if (path) setSelected((current) => current.filter((item) => item !== path))
             }}
             onSelect={(path) => setSelected((current) => current.includes(path) ? current.filter((item) => item !== path) : [...current, path])}
           />
