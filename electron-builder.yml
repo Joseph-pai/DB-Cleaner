@@ -12,6 +12,11 @@ asarUnpack:
   - out/main/chunks/**
 npmRebuild: false
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+publish:
+  provider: github
+  owner: Joseph-pai
+  repo: DB-Cleaner
+  releaseType: release
 mac:
   category: public.app-category.utilities
   icon: build/icon.icns
