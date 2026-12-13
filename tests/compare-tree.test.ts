@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   compareSelectionState,
+  deviceSelectionState,
   selectionPaths,
   toggleCompareSelection,
   emptyCompareSelection,
@@ -35,9 +36,55 @@ describe('compareSelectionState', () => {
   it('頂層裝置節點不因子孫被勾選而顯示半選', () => {
     const selection: CompareSelection = { includes: [{ path: '/Volumes/JOHNNY', isDirectory: true }], excludes: [] }
 
-    expect(compareSelectionState(selection, '/', false)).toBe('none')
-    expect(compareSelectionState(selection, '/Volumes', false)).toBe('none')
-    expect(compareSelectionState(selection, '/Volumes/JOHNNY', false)).toBe('full')
+    const devices = ['/', '/Volumes/JOHNNY']
+    expect(deviceSelectionState(selection, '/', devices)).toBe('none')
+    expect(deviceSelectionState(selection, '/Volumes', devices)).toBe('none')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('full')
+  })
+})
+
+describe('deviceSelectionState', () => {
+  const devices = ['/', '/Volumes/JOHNNY']
+
+  it('勾選本機磁碟不會連帶勾選外接磁碟', () => {
+    const selection: CompareSelection = { includes: [{ path: '/', isDirectory: true }], excludes: [] }
+    expect(deviceSelectionState(selection, '/', devices)).toBe('full')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('none')
+  })
+
+  it('兩顆裝置可各自獨立勾選', () => {
+    const selection: CompareSelection = {
+      includes: [
+        { path: '/', isDirectory: true },
+        { path: '/Volumes/JOHNNY', isDirectory: true }
+      ],
+      excludes: []
+    }
+    expect(deviceSelectionState(selection, '/', devices)).toBe('full')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('full')
+  })
+
+  it('展開後勾選裝置底下的一般資料夾時顯示半選', () => {
+    const selection: CompareSelection = { includes: [{ path: '/Users/me/Music', isDirectory: true }], excludes: [] }
+    expect(deviceSelectionState(selection, '/', devices)).toBe('partial')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('none')
+  })
+
+  it('外接磁碟內的子資料夾歸屬於該磁碟，不會讓本機磁碟半選', () => {
+    const selection: CompareSelection = {
+      includes: [{ path: '/Volumes/JOHNNY/Backup', isDirectory: true }],
+      excludes: []
+    }
+    expect(deviceSelectionState(selection, '/', devices)).toBe('none')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('partial')
+  })
+
+  it('被排除的裝置為 none', () => {
+    const selection: CompareSelection = {
+      includes: [{ path: '/', isDirectory: true }],
+      excludes: ['/Volumes/JOHNNY']
+    }
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('none')
   })
 })
 
@@ -89,8 +136,16 @@ describe('toggleCompareSelection', () => {
   })
 
   it('勾選外接磁碟後，本機磁碟仍為未勾選', () => {
+    const devices = ['/', '/Volumes/JOHNNY']
     const selection = toggleCompareSelection(emptyCompareSelection, '/Volumes/JOHNNY', true)
-    expect(compareSelectionState(selection, '/', false)).toBe('none')
-    expect(compareSelectionState(selection, '/Volumes/JOHNNY', false)).toBe('full')
+    expect(deviceSelectionState(selection, '/', devices)).toBe('none')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('full')
+  })
+
+  it('勾選本機磁碟後，外接磁碟仍為未勾選', () => {
+    const devices = ['/', '/Volumes/JOHNNY']
+    const selection = toggleCompareSelection(emptyCompareSelection, '/', true)
+    expect(deviceSelectionState(selection, '/', devices)).toBe('full')
+    expect(deviceSelectionState(selection, '/Volumes/JOHNNY', devices)).toBe('none')
   })
 })

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react'
 import type { DeviceInfo, FileEntry } from '../../../shared/types'
-import { compareSelectionState, type CompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
+import { compareSelectionState, deviceSelectionState, type CompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
@@ -11,8 +11,10 @@ interface TreeNodeProps {
   selection: CompareSelection
   includeHidden: boolean
   disabled: boolean
-  /** 頂層裝置節點：不因子孫被勾選而顯示半選 */
-  standalone?: boolean
+  /** 所有頂層裝置路徑，用於判斷裝置勾選互不連動 */
+  devicePaths: string[]
+  /** 是否為頂層裝置節點 */
+  isDeviceNode?: boolean
   onToggle: (node: CompareSelectionEntry) => void
 }
 
@@ -23,14 +25,17 @@ function TreeNode({
   selection,
   includeHidden,
   disabled,
-  standalone = false,
+  devicePaths,
+  isDeviceNode = false,
   onToggle
 }: TreeNodeProps): ReactElement {
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const { t } = useI18n()
-  const state = compareSelectionState(selection, path, !standalone)
+  const state = isDeviceNode
+    ? deviceSelectionState(selection, path, devicePaths)
+    : compareSelectionState(selection, path)
 
   // 隱藏檔設定改變後，已載入的子項目需要重新取得
   useEffect(() => {
@@ -90,6 +95,7 @@ function TreeNode({
               selection={selection}
               includeHidden={includeHidden}
               disabled={disabled}
+              devicePaths={devicePaths}
               onToggle={onToggle}
             />
           ))}
@@ -119,6 +125,7 @@ export function CompareTree({
   onAddCurrent?: () => void
 }): ReactElement {
   const { t } = useI18n()
+  const devicePaths = devices.map((device) => device.path)
   return (
     <div className="tree-pane">
       <div className="tree-pane-head">
@@ -144,7 +151,8 @@ export function CompareTree({
             selection={selection}
             includeHidden={includeHidden}
             disabled={disabled}
-            standalone
+            devicePaths={devicePaths}
+            isDeviceNode
             onToggle={onToggle}
           />
         ))}
