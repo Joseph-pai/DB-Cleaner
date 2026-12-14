@@ -269,7 +269,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     cwd ? { includes: [{ path: cwd, isDirectory: true }], excludes: [] } : emptyCompareSelection
   )
   const [targetSelection, setTargetSelection] = useState<CompareSelection>(emptyCompareSelection)
-  const [includeFiles, setIncludeFiles] = useState(true)
+  const [includeFiles, setIncludeFiles] = useState(false)
   const [includeFolders, setIncludeFolders] = useState(true)
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
@@ -284,7 +284,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [selected, setSelected] = useState<string[]>([])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [allExpanded, setAllExpanded] = useState(false)
-  const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
+  const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('folder')
   const [typeFilter, setTypeFilter] = useState<string>('all')
   const [groupSearch, setGroupSearch] = useState('')
   const [resultSort, setResultSort] = useState<CompareSort>('date-desc')
