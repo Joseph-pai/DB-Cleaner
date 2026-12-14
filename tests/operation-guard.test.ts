@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hashFile } from '../src/main/compare-engine'
 import { verifyOperationGuard } from '../src/main/operation-guard'
+import { snapshotQuickFolder } from '../src/main/quick-folder-differences'
 import type { OperationGuardItem } from '../src/shared/types'
 
 let root = ''
@@ -116,6 +117,18 @@ describe('verifyOperationGuard', () => {
 
     await expect(verifyOperationGuard(guard, [folder])).resolves.toBeUndefined()
     expect((await lstat(folder)).isDirectory()).toBe(true)
+  })
+
+  it('快速清理提供資料夾快照時，內容變更會阻擋删除', async () => {
+    const folder = join(root, 'folder')
+    await mkdir(folder)
+    await writeFile(join(folder, 'a.txt'), 'a')
+    const item = await describeItem(folder)
+    item.treeHash = (await snapshotQuickFolder(folder)).hash
+    await expect(verifyOperationGuard({ items: [item], keeps: [] }, [folder])).resolves.toBeUndefined()
+
+    await writeFile(join(folder, 'new.txt'), 'new')
+    await expect(verifyOperationGuard({ items: [item], keeps: [] }, [folder])).rejects.toThrow('資料夾內容已變更')
   })
 
   it('沒有 guard 時不做事', async () => {

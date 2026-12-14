@@ -16,6 +16,10 @@ import type {
   OperationBatchResult,
   OperationLogEntry,
   QuickCleanRequest,
+  QuickFolderAnalysisRequest,
+  QuickFolderAnalysisResult,
+  QuickFolderApplyRequest,
+  QuickFolderApplyResult,
   ReadDirResult,
   RestoreCandidate,
   RestoreConflict,
@@ -101,7 +105,11 @@ const api = {
   onQuickCleanProgress: (callback: (progress: CompareProgress) => void) => subscribe('quick-clean:progress', callback),
   onQuickCleanDone: (callback: (result: CompareResult) => void) => subscribe('quick-clean:done', callback),
   onQuickCleanCancelled: (callback: (jobId: string) => void) => subscribe('quick-clean:cancelled', callback),
-  onQuickCleanError: (callback: (payload: CompareErrorPayload) => void) => subscribe('quick-clean:error', callback)
+  onQuickCleanError: (callback: (payload: CompareErrorPayload) => void) => subscribe('quick-clean:error', callback),
+  analyzeQuickFolderDifferences: (request: QuickFolderAnalysisRequest) =>
+    ipcRenderer.invoke('quick-clean:analyze-folders', request) as Promise<QuickFolderAnalysisResult>,
+  applyQuickFolderDifferences: (request: QuickFolderApplyRequest) =>
+    ipcRenderer.invoke('quick-clean:apply-folders', request) as Promise<QuickFolderApplyResult>
 }
 
 contextBridge.exposeInMainWorld('api', api)

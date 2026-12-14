@@ -423,6 +423,20 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .quick-notice { margin: 0 22px 10px; }
 .quick-scan-warning { flex: none; margin: 0; }
 .quick-clean-view .compare-options .empty-hint { margin: 0; flex: 1; min-width: 260px; }
+.quick-filter-bar { padding: 0; }
+.quick-difference-modal { width: min(860px, calc(100vw - 80px)); }
+.quick-difference-list { max-height: 50vh; }
+.quick-difference-keep { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #edf0f5; color: var(--muted); font-size: 11px; }
+.quick-difference-keep strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--green); font-size: 12px; }
+.extra-choice.danger.active { border-color: #e5a6a6; background: #fff1f1; color: var(--red); }
+.quick-difference-entries { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+.quick-difference-entries > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px; }
+.quick-difference-entries > div > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #465166; }
+.quick-difference-entries .danger-text { grid-column: 2 / -1; margin-left: 0; overflow-wrap: anywhere; }
+.quick-keep-only { display: flex; flex-direction: column; gap: 5px; margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+.quick-keep-only > span { color: var(--muted); }
+.quick-keep-only > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.quick-keep-only > div > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .result-modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(23, 32, 51, .38); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .result-modal { position: relative; width: min(1400px, 94vw); height: min(92vh, 980px); display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: 0 28px 80px rgba(23, 32, 51, .28); overflow: hidden; }

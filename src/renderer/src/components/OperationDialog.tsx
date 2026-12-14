@@ -28,7 +28,7 @@ interface Props {
   cwd: string
   devices: DeviceInfo[]
   onClose: () => void
-  onCompleted: (message: string) => void
+  onCompleted: (message: string, results?: OperationItemResult[]) => void
 }
 
 function resultLabel(t: Translate, result: OperationItemResult): string {
@@ -114,7 +114,7 @@ export function OperationDialog({ request, cwd, devices, onClose, onCompleted }:
     const summary = `${t('summarySuccess', { count: success })}${failed ? t('summaryFailed', { count: failed }) : ''}${
       skipped ? t('summarySkipped', { count: skipped }) : ''
     }`
-    if (success + failed + skipped > 0) onCompleted(summary)
+    if (success + failed + skipped > 0) onCompleted(summary, batch.results)
     if (requires.length > 0) {
       setPendingPermanent(requires.map((item) => item.source))
       setResults(null)

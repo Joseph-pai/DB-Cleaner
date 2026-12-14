@@ -15,6 +15,10 @@ import type {
   OperationItemResult,
   OperationLogEntry,
   QuickCleanRequest,
+  QuickFolderAnalysisRequest,
+  QuickFolderAnalysisTarget,
+  QuickFolderApplyRequest,
+  QuickFolderApplyResult,
   ReadDirResult,
   RestoreConflict,
   RestoreConflictCheck,
@@ -51,6 +55,14 @@ import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare, verifyCompareTargets } from './compare-manager'
 import { cancelAllQuickCleans, cancelQuickClean, startQuickClean } from './quick-clean-manager'
+import {
+  allQuickFolderPaths,
+  analyzeQuickFolderDifferences,
+  executeQuickFolderMovePlan,
+  hashExistingQuickFolders,
+  planQuickFolderMoves,
+  verifyQuickFolderAnalysis
+} from './quick-folder-differences'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { searchByName } from './search-engine'
 import { registerMediaIpc } from './media'
@@ -757,6 +769,78 @@ export function registerIpc(): void {
   ipcMain.handle('quick-clean:cancel', (_event, jobId: unknown) => {
     if (typeof jobId !== 'string') return false
     return cancelQuickClean(jobId)
+  })
+
+  ipcMain.handle('quick-clean:analyze-folders', async (_event, request: QuickFolderAnalysisRequest) => {
+    if (!request || !Array.isArray(request.groups) || request.groups.length === 0) {
+      throw new Error('資料夾差異分析來源不可為空')
+    }
+    const groups: QuickFolderAnalysisTarget[] = []
+    for (const group of request.groups) {
+      if (
+        !group ||
+        typeof group.id !== 'string' ||
+        typeof group.keepPath !== 'string' ||
+        !Array.isArray(group.sourcePaths) ||
+        group.sourcePaths.length === 0
+      ) {
+        throw new Error('無效的資料夾差異分析參數')
+      }
+      const keepPath = await ensureAuthorized(group.keepPath)
+      const sourcePaths: string[] = []
+      for (const source of group.sourcePaths) {
+        if (typeof source !== 'string') throw new Error('無效的資料夾差異分析來源')
+        sourcePaths.push(await ensureAuthorized(source))
+      }
+      groups.push({ id: group.id, keepPath, sourcePaths: [...new Set(sourcePaths)] })
+    }
+    return analyzeQuickFolderDifferences({ groups })
+  })
+
+  ipcMain.handle('quick-clean:apply-folders', async (_event, request: QuickFolderApplyRequest) => {
+    if (!request || typeof request.analysisId !== 'string' || !request.actions || typeof request.actions !== 'object') {
+      throw new Error('無效的資料夾差異處理參數')
+    }
+    const { request: analysisRequest, result: analysis } = await verifyQuickFolderAnalysis(request.analysisId)
+    const destination = typeof request.destination === 'string' && request.destination
+      ? await ensureMutable(request.destination)
+      : ''
+    const plan = await planQuickFolderMoves(analysisRequest, analysis, request.actions, destination)
+    for (const item of plan.moves) {
+      await ensureMutable(item.source)
+      await ensureMutable(item.target)
+    }
+    await assertNotProtected(plan.moves.map((item) => item.source))
+
+    const execution = await executeQuickFolderMovePlan(plan)
+    const batchId = randomUUID()
+    const logs = await Promise.all(
+      execution.moved.map(async (result) =>
+        makeLog(batchId, 'move', result.source, result, {
+          size: result.destination ? await itemSize(result.destination) : null,
+          devicePath: (await deviceForPath(result.source))?.path
+        })
+      )
+    )
+    await appendOperationLogs(logs).catch(() => undefined)
+    if (execution.failures.length > 0) {
+      const result: QuickFolderApplyResult = {
+        deletePaths: [],
+        movedSourcePaths: [],
+        folderHashes: {},
+        moved: execution.moved,
+        failures: execution.failures
+      }
+      return result
+    }
+
+    return {
+      deletePaths: plan.deletePaths,
+      movedSourcePaths: plan.movedSourcePaths,
+      folderHashes: await hashExistingQuickFolders(allQuickFolderPaths(analysisRequest)),
+      moved: execution.moved,
+      failures: []
+    } satisfies QuickFolderApplyResult
   })
 
   ipcMain.handle('compare:verify', async (_event, targets: unknown) => {

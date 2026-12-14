@@ -165,6 +165,8 @@ export interface OperationGuardItem {
   mtime: number
   /** 檔案內容雜湊；資料夾不比對 */
   hash?: string
+  /** 快速清理專用：資料夾完整快照雜湊，提供時删除前复核整棵樹 */
+  treeHash?: string
 }
 
 export interface OperationGuard {
@@ -220,6 +222,69 @@ export interface QuickCleanRequest {
   includeHidden: boolean
   hashContent: boolean
   exclusions: string[]
+}
+
+export interface QuickFolderAnalysisTarget {
+  id: string
+  keepPath: string
+  sourcePaths: string[]
+}
+
+export interface QuickFolderAnalysisRequest {
+  groups: QuickFolderAnalysisTarget[]
+}
+
+export type QuickFolderEntryKind = 'file' | 'folder' | 'symlink' | 'other'
+export type QuickFolderDifferenceReason = 'unique' | 'content' | 'type' | 'unknown'
+export type QuickFolderDifferenceAction = 'move' | 'delete'
+
+export interface QuickFolderDifferenceEntry {
+  relativePath: string
+  kind: QuickFolderEntryKind
+  reason: QuickFolderDifferenceReason
+  size: number | null
+  message?: string
+}
+
+export interface QuickFolderKeepEntry {
+  relativePath: string
+  kind: QuickFolderEntryKind
+  size: number | null
+}
+
+export interface QuickFolderSourceDifference {
+  sourcePath: string
+  differences: QuickFolderDifferenceEntry[]
+  /** 僅保留份擁有，删除其他副本不會遺失，因此不需要搬移 */
+  keepOnly: QuickFolderKeepEntry[]
+}
+
+export interface QuickFolderDifferenceGroup {
+  id: string
+  keepPath: string
+  sources: QuickFolderSourceDifference[]
+}
+
+export interface QuickFolderAnalysisResult {
+  analysisId: string
+  /** 只回傳需要使用者決策的群組；完全相同的群組不會出現 */
+  groups: QuickFolderDifferenceGroup[]
+  folderHashes: Record<string, string>
+}
+
+export interface QuickFolderApplyRequest {
+  analysisId: string
+  actions: Record<string, QuickFolderDifferenceAction>
+  destination: string
+}
+
+export interface QuickFolderApplyResult {
+  deletePaths: string[]
+  /** 整個來源資料夾已搬移，不再需要删除 */
+  movedSourcePaths: string[]
+  folderHashes: Record<string, string>
+  moved: OperationItemResult[]
+  failures: OperationItemResult[]
 }
 
 export interface CompareMember {

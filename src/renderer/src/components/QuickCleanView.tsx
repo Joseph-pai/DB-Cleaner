@@ -5,24 +5,31 @@ import type {
   ComparePhase,
   CompareProgress,
   CompareResult,
-  DeviceInfo
+  DeviceInfo,
+  OperationItemResult,
+  QuickFolderAnalysisResult,
+  QuickFolderApplyResult,
+  QuickFolderDifferenceAction
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
 import { formatBytes, formatDate } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
 import { validateCompareSelection } from '../../../shared/compare-selection'
-import { buildCleanupPlan, hasExtraContent, type ExtraContentAction } from '../../../shared/cleanup-plan'
 import {
   buildQuickCleanGuard,
+  filterQuickCleanGroups,
   quickCleanFileEntry,
-  quickCleanSelectedPaths
+  quickCleanSelectedPaths,
+  setQuickCleanVisibleSelection,
+  updateQuickCleanGroupsAfterOperation,
+  type QuickCleanKindFilter
 } from '../../../shared/quick-clean'
 import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
-import { ExtraContentDialog } from './ExtraContentDialog'
+import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -37,6 +44,7 @@ function QuickGroup({
   selected,
   invalid,
   devices,
+  disabled,
   onKeep,
   onToggle
 }: {
@@ -45,6 +53,7 @@ function QuickGroup({
   selected: boolean
   invalid: boolean
   devices: DeviceInfo[]
+  disabled: boolean
   onKeep: (path: string) => void
   onToggle: () => void
 }): ReactElement {
@@ -55,7 +64,7 @@ function QuickGroup({
     <article className={`compare-group${invalid ? ' invalid' : ''}`}>
       <div className="compare-group-head">
         <label className="clean-check">
-          <input type="checkbox" checked={selected} onChange={onToggle} aria-label={t('quickSelectGroup', { name: displayName })} />
+          <input type="checkbox" checked={selected} disabled={disabled} onChange={onToggle} aria-label={t('quickSelectGroup', { name: displayName })} />
           {t('quickCleanGroup')}
         </label>
         <Icon name={group.kind === 'folder' ? 'folder' : 'file'} />
@@ -77,6 +86,7 @@ function QuickGroup({
                 type="radio"
                 name={`quick-keep-${group.id}`}
                 checked={isKeep}
+                disabled={disabled}
                 onChange={() => onKeep(item.path)}
                 aria-label={t('compareKeepAria', { path: item.path })}
               />
@@ -119,7 +129,12 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
-  const [extraDialog, setExtraDialog] = useState<CompareItem[] | null>(null)
+  const [kindFilter, setKindFilter] = useState<QuickCleanKindFilter>('all')
+  const [analyzing, setAnalyzing] = useState(false)
+  const [differenceAnalysis, setDifferenceAnalysis] = useState<QuickFolderAnalysisResult | null>(null)
+  const operationGroupsRef = useRef<string[]>([])
+  const operationHandledPathsRef = useRef<string[]>([])
+  const operationNoticePrefixRef = useRef('')
   const jobRef = useRef<string | null>(null)
   const pendingCancelRef = useRef(false)
   const detailedRef = useRef(detailed)
@@ -169,12 +184,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   }, [])
 
   const groups = useMemo(() => result?.groups ?? [], [result])
+  const visibleGroups = useMemo(() => filterQuickCleanGroups(groups, kindFilter), [groups, kindFilter])
   const selected = useMemo(
     () => quickCleanSelectedPaths(groups, selectedGroups, keeps),
     [groups, selectedGroups, keeps]
   )
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
-  const allSelected = groups.length > 0 && selectedGroups.length === groups.length
+  const allSelected = visibleGroups.length > 0 && visibleGroups.every((group) => selectedGroups.includes(group.id))
   const deviceRoot = devices.some((device) => device.path === root) ? root : ''
 
   const start = async () => {
@@ -188,7 +204,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     setSelectedGroups([])
     setKeeps({})
     setOperation(null)
-    setExtraDialog(null)
+    setDifferenceAnalysis(null)
+    setAnalyzing(false)
     pendingCancelRef.current = false
     detailedRef.current = detailed
     jobRef.current = null
@@ -207,39 +224,118 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     }
   }
 
-  const openCleanup = () => {
-    if (!validation.valid) return
-    const extra = validation.selectedItems.filter(hasExtraContent)
-    if (extra.length > 0) {
-      setExtraDialog(extra)
+  const finishOperation = (message: string, results: OperationItemResult[] = []) => {
+    const successful = [
+      ...operationHandledPathsRef.current,
+      ...results.filter((item) => item.status === 'success').map((item) => item.source)
+    ]
+    const attempted = operationGroupsRef.current
+    const update = updateQuickCleanGroupsAfterOperation(groups, attempted, keeps, successful)
+    const completed = new Set(update.completedGroupIds)
+    const attemptedSet = new Set(attempted)
+    const prefix = operationNoticePrefixRef.current
+    setNotice(prefix ? `${prefix}；${message}` : message)
+    setResult((current) => current ? { ...current, groups: update.groups } : current)
+    setSelectedGroups((current) => current.filter((id) => !attemptedSet.has(id)))
+    setKeeps((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !completed.has(id))))
+    operationHandledPathsRef.current = []
+    operationNoticePrefixRef.current = ''
+    void reloadDir()
+  }
+
+  const openDeleteOperation = (
+    items: CompareItem[],
+    paths: string[],
+    folderHashes: Record<string, string>,
+    handledPaths: string[] = [],
+    movedCount = 0
+  ) => {
+    operationGroupsRef.current = [...selectedGroups]
+    operationHandledPathsRef.current = handledPaths
+    operationNoticePrefixRef.current = movedCount > 0 ? t('quickDifferencesMoved', { count: movedCount }) : ''
+    if (items.length === 0) {
+      const message = t('quickDifferencesMovedOnly', { count: movedCount })
+      operationNoticePrefixRef.current = ''
+      finishOperation(message)
       return
     }
     setOperation({
       type: 'delete',
-      entries: validation.selectedItems.map(quickCleanFileEntry),
-      guard: buildQuickCleanGuard(groups, keeps, selected),
+      entries: items.map(quickCleanFileEntry),
+      guard: buildQuickCleanGuard(groups, keeps, paths, folderHashes),
       ignored: {}
     })
   }
 
-  const confirmExtra = async (actions: Record<string, ExtraContentAction>, destination: string) => {
-    const plan = buildCleanupPlan(validation.selectedItems, actions)
-    if (plan.movePaths.length > 0) {
-      const batch = await window.api.moveItems({ sources: plan.movePaths, destination, conflict: 'rename' })
-      const failed = batch.results.find((item) => item.status === 'failed')
-      if (failed) throw new Error(t('extraMoveFailed', { message: failed.message ?? '' }))
+  const closeOperation = () => {
+    setOperation(null)
+    if (operationHandledPathsRef.current.length > 0) {
+      const message = operationNoticePrefixRef.current
+      operationNoticePrefixRef.current = ''
+      finishOperation(message)
     }
-    setExtraDialog(null)
-    setOperation({
-      type: 'delete',
-      entries: plan.deleteEntries,
-      guard: buildQuickCleanGuard(groups, keeps, selected),
-      ignored: Object.fromEntries(
-        validation.selectedItems
-          .filter((item) => (item.ignoredFiles ?? 0) > 0)
-          .map((item) => [item.path, { files: item.ignoredFiles ?? 0, bytes: item.ignoredBytes ?? 0 }])
-      )
+  }
+
+  const openCleanup = async () => {
+    if (!validation.valid || analyzing) return
+    setAnalyzing(true)
+    setError('')
+    setNotice('')
+    setDifferenceAnalysis(null)
+    try {
+      const folderTargets = groups.flatMap((group) => {
+        const keepPath = keeps[group.id]
+        if (group.kind !== 'folder' || !selectedGroups.includes(group.id) || !keepPath) return []
+        return [{
+          id: group.id,
+          keepPath,
+          sourcePaths: group.items.filter((item) => item.path !== keepPath).map((item) => item.path)
+        }]
+      })
+      let folderHashes: Record<string, string> = {}
+      if (folderTargets.length > 0) {
+        const analysis = await window.api.analyzeQuickFolderDifferences({ groups: folderTargets })
+        folderHashes = analysis.folderHashes
+        if (analysis.groups.length > 0) {
+          setDifferenceAnalysis(analysis)
+          return
+        }
+      }
+      openDeleteOperation(validation.selectedItems, selected, folderHashes)
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setAnalyzing(false)
+    }
+  }
+
+  const confirmDifferences = async (
+    actions: Record<string, QuickFolderDifferenceAction>,
+    destination: string
+  ) => {
+    if (!differenceAnalysis) return
+    const applied: QuickFolderApplyResult = await window.api.applyQuickFolderDifferences({
+      analysisId: differenceAnalysis.analysisId,
+      actions,
+      destination
     })
+    if (applied.failures.length > 0) {
+      throw new Error(t('quickDifferenceApplyFailed', {
+        message: applied.failures[0]?.message ?? '',
+        count: applied.moved.length
+      }))
+    }
+    const deletePaths = new Set(applied.deletePaths)
+    const items = validation.selectedItems.filter((item) => !item.isDirectory || deletePaths.has(item.path))
+    const itemPaths = new Set(items.map((item) => item.path))
+    setDifferenceAnalysis(null)
+    openDeleteOperation(
+      items,
+      selected.filter((path) => itemPaths.has(path)),
+      applied.folderHashes,
+      applied.movedSourcePaths,
+      applied.moved.length
+    )
   }
 
   return (
@@ -338,10 +434,31 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                 {result.protectedSkipped ? <span className="badge gray">{t('compareProtectedSkipped', { count: result.protectedSkipped })}</span> : null}
               </div>
               {!resultDetailed ? <div className="notice quick-scan-warning">{t('quickFastWarning')}</div> : null}
+              {error ? <div className="notice error quick-scan-warning">{error}</div> : null}
               {groups.length > 0 ? (
-                <div className="filter-bar">
-                  <button className="btn small" onClick={() => setSelectedGroups(allSelected ? [] : groups.map((group) => group.id))}>
-                    {allSelected ? t('compareClearSelection') : t('quickSelectAllGroups')}
+                <div className="filter-bar quick-filter-bar">
+                  <div className="type-chips" aria-label={t('quickKindFilter')}>
+                    {(['all', 'file', 'folder'] as const).map((filter) => {
+                      const count = filter === 'all' ? groups.length : groups.filter((group) => group.kind === filter).length
+                      return (
+                        <button
+                          className={`type-chip${kindFilter === filter ? ' active' : ''}`}
+                          key={filter}
+                          disabled={analyzing}
+                          aria-pressed={kindFilter === filter}
+                          onClick={() => setKindFilter(filter)}
+                        >
+                          {t(filter === 'all' ? 'quickFilterAll' : filter === 'file' ? 'quickFilterFiles' : 'quickFilterFolders', { count })}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <button
+                    className="btn small"
+                    disabled={analyzing || visibleGroups.length === 0}
+                    onClick={() => setSelectedGroups((current) => setQuickCleanVisibleSelection(visibleGroups, current, !allSelected))}
+                  >
+                    {allSelected ? t('quickClearVisible') : t('quickSelectVisible')}
                   </button>
                   <span className="badge gray">{t('quickGroupsSelected', { count: selectedGroups.length })}</span>
                 </div>
@@ -353,7 +470,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     <strong>{t('quickNoResults')}</strong>
                     <span>{t('quickNoResultsHint')}</span>
                   </div>
-                ) : groups.map((group) => (
+                ) : visibleGroups.length === 0 ? (
+                  <div className="empty-state">
+                    <Icon name="scan" />
+                    <strong>{t('compareNoFilterGroups')}</strong>
+                    <span>{t('quickNoFilterHint')}</span>
+                  </div>
+                ) : visibleGroups.map((group) => (
                   <QuickGroup
                     key={group.id}
                     group={group}
@@ -361,6 +484,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     selected={selectedGroups.includes(group.id)}
                     invalid={validation.invalidGroups.includes(group.id)}
                     devices={devices}
+                    disabled={analyzing}
                     onKeep={(path) => setKeeps((current) => ({ ...current, [group.id]: path }))}
                     onToggle={() => setSelectedGroups((current) => current.includes(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id])}
                   />
@@ -374,7 +498,9 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     {validation.valid ? t('compareKeepValid') : selectedGroups.length === 0 ? t('quickSelectGroupsHint') : t('quickKeepRequired')}
                   </span>
                   <span className="toolbar-spacer" />
-                  <button className="btn danger" disabled={!validation.valid} onClick={openCleanup}><Icon name="trash" className="sm" />{t('quickCleanSelected')}</button>
+                  <button className="btn danger" disabled={!validation.valid || analyzing} onClick={() => void openCleanup()}>
+                    <Icon name="trash" className="sm" />{analyzing ? t('quickAnalyzing') : t('quickCleanSelected')}
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -382,21 +508,20 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         </div>
       ) : null}
 
-      {extraDialog ? <ExtraContentDialog folders={extraDialog} onCancel={() => setExtraDialog(null)} onConfirm={confirmExtra} /> : null}
+      {differenceAnalysis ? (
+        <QuickFolderDifferenceDialog
+          analysis={differenceAnalysis}
+          onCancel={() => setDifferenceAnalysis(null)}
+          onConfirm={confirmDifferences}
+        />
+      ) : null}
       {operation ? (
         <OperationDialog
           request={operation}
           cwd={root || cwd}
           devices={devices}
-          onClose={() => setOperation(null)}
-          onCompleted={(message) => {
-            const completed = new Set(selectedGroups)
-            setNotice(message)
-            setResult((current) => current ? { ...current, groups: current.groups.filter((group) => !completed.has(group.id)) } : current)
-            setSelectedGroups([])
-            setKeeps((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !completed.has(id))))
-            void reloadDir()
-          }}
+          onClose={closeOperation}
+          onCompleted={finishOperation}
         />
       ) : null}
     </section>

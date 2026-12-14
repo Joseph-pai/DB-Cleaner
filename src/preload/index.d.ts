@@ -15,6 +15,10 @@ import type {
   OperationBatchResult,
   OperationLogEntry,
   QuickCleanRequest,
+  QuickFolderAnalysisRequest,
+  QuickFolderAnalysisResult,
+  QuickFolderApplyRequest,
+  QuickFolderApplyResult,
   ReadDirResult,
   RestoreCandidate,
   RestoreConflict,
@@ -77,6 +81,8 @@ export interface DbCleanerApi {
   onQuickCleanDone: (callback: (result: CompareResult) => void) => Unsubscribe
   onQuickCleanCancelled: (callback: (jobId: string) => void) => Unsubscribe
   onQuickCleanError: (callback: (payload: CompareErrorPayload) => void) => Unsubscribe
+  analyzeQuickFolderDifferences: (request: QuickFolderAnalysisRequest) => Promise<QuickFolderAnalysisResult>
+  applyQuickFolderDifferences: (request: QuickFolderApplyRequest) => Promise<QuickFolderApplyResult>
 }
 
 declare global {

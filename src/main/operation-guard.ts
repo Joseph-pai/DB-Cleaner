@@ -1,6 +1,7 @@
 import { lstat } from 'node:fs/promises'
 import type { OperationGuard } from '../shared/types'
 import { hashFile } from './compare-engine'
+import { snapshotQuickFolder } from './quick-folder-differences'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 
 /**
@@ -22,7 +23,14 @@ export async function verifyOperationGuard(guard: OperationGuard | undefined, ta
     try {
       const info = await lstat(item.path)
       if (item.isDirectory) {
-        if (!info.isDirectory()) problems.push(`項目類型已變更：${item.path}`)
+        if (!info.isDirectory()) {
+          problems.push(`項目類型已變更：${item.path}`)
+          continue
+        }
+        if (item.treeHash) {
+          const snapshot = await snapshotQuickFolder(item.path)
+          if (snapshot.hash !== item.treeHash) problems.push(`資料夾內容已變更：${item.path}`)
+        }
         continue
       }
       if (!info.isFile()) {
