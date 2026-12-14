@@ -76,7 +76,7 @@ describe('compareRoots 檔案比對', () => {
     await writeFile(join(root, 'one', 'other.txt'), 'same-content')
     await writeFile(join(root, 'two', 'renamed.txt'), 'same-content')
 
-    const result = await compareRoots([root], { includeFolders: false, strict: true })
+    const result = await compareRoots([root], { includeFolders: false })
 
     expect(result.groups).toHaveLength(1)
     expect(result.groups[0].items.map((item) => item.path).sort()).toEqual([first, second].sort())

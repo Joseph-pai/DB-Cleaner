@@ -616,7 +616,7 @@ export function registerIpc(): void {
               ? Number(request.maxDepth)
               : null,
         sameFolderName: request.sameFolderName !== false,
-        strict: Boolean(request.strict)
+        hashContent: request.hashContent !== false
       },
       join(app.getPath('userData'), 'hash-cache.json')
     )

@@ -367,6 +367,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .compare-options { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; padding: 9px; border-top: 1px solid var(--line); }
 .compare-options label { display: flex; align-items: center; gap: 5px; color: #59667a; font-size: 12px; white-space: nowrap; }
 .compare-options input, .compare-item input, .clean-check input { accent-color: var(--blue); }
+.compare-mode { display: inline-flex; align-items: center; gap: 3px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.compare-mode label { margin: 0 4px; }
 .compare-progress-box { margin: 0 22px 12px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; border-radius: 8px; background: var(--blue-soft); color: #526076; font-size: 12px; }
 .compare-progress-track { width: 130px; height: 6px; border-radius: 4px; background: #dce6fb; overflow: hidden; }
 .compare-progress-track > div { height: 100%; background: var(--blue); transition: width .2s; }

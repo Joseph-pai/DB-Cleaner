@@ -269,7 +269,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const includeFiles = options.includeFiles ?? true
   const includeFolders = options.includeFolders ?? true
   const maxDepth = options.maxDepth === undefined ? null : options.maxDepth
-  const strict = options.strict ?? false
+  /** 是否計算完整 SHA-256 內容雜湊；false 時僅以 64KB 指紋 + 大小 + 名稱 + 修改日期分組 */
+  const hashContent = options.hashContent ?? true
   const sameFolderName = options.sameFolderName ?? true
   const exclusions = options.exclusions ?? DEFAULT_EXCLUSIONS
   const excludedPaths = options.excludedPaths ?? []
@@ -489,7 +490,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         checkCancel()
         try {
           const quick = await ensureQuick(item)
-          const key = `${item.size}\0${quick}\0${strict ? `${item.name}\0${item.mtime}` : ''}`
+          /** mtime 降至秒級比對，避免複製檔案時系統產生的毫秒差異造成不必要的分組 */
+          const mtimeSec = Math.floor(item.mtime / 1000)
+          const key = `${item.size}\0${item.name}\0${mtimeSec}\0${quick}`
           const matches = quickGroups.get(key) ?? []
           matches.push(item)
           quickGroups.set(key, matches)
@@ -504,41 +507,61 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       const fullCandidates = [...quickGroups.values()].filter(
         (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
       )
-      phase = 'hash'
-      processed = 0
-      total = fullCandidates.reduce((sum, group) => sum + group.length, 0)
-      report('', true)
-      const fullGroups = new Map<string, { item: Candidate; hash: string }[]>()
-      await mapLimit(fullCandidates.flat(), concurrency, async (item) => {
-        checkCancel()
-        try {
-          const hash = await ensureFull(item)
-          const key = strict ? `${item.name}\0${item.mtime}\0${hash}` : hash
-          const matches = fullGroups.get(key) ?? []
-          matches.push({ item, hash })
-          fullGroups.set(key, matches)
-        } catch (error) {
-          if (error instanceof CompareCancelledError) throw error
-          skip(item.path, error)
+
+      if (hashContent) {
+        phase = 'hash'
+        processed = 0
+        total = fullCandidates.reduce((sum, group) => sum + group.length, 0)
+        report('', true)
+        const fullGroups = new Map<string, { item: Candidate; hash: string }[]>()
+        await mapLimit(fullCandidates.flat(), concurrency, async (item) => {
+          checkCancel()
+          try {
+            const hash = await ensureFull(item)
+            const matches = fullGroups.get(hash) ?? []
+            matches.push({ item, hash })
+            fullGroups.set(hash, matches)
+          } catch (error) {
+            if (error instanceof CompareCancelledError) throw error
+            skip(item.path, error)
+          }
+          processed += 1
+          report(item.path)
+        })
+        for (const matches of fullGroups.values()) {
+          if (requireCrossSide && !hasBothSides(matches.map((match) => match.item))) continue
+          const shown = matches.filter(({ item }) => visibleItem(item))
+          if (shown.length === 0) continue
+          addGroup(
+            groups,
+            'file',
+            matches[0].hash,
+            shown.map(({ item, hash }) => ({
+              ...item,
+              isDirectory: false,
+              members: [{ relativePath: item.name, size: item.size, hash, physicalId: item.physicalId }]
+            })),
+            matches.length
+          )
         }
-        processed += 1
-        report(item.path)
-      })
-      for (const matches of fullGroups.values()) {
-        if (requireCrossSide && !hasBothSides(matches.map((match) => match.item))) continue
-        const shown = matches.filter(({ item }) => visibleItem(item))
-        if (shown.length === 0) continue
-        addGroup(
-          groups,
-          'file',
-          matches[0].hash,
-          shown.map(({ item, hash }) => ({
-            ...item,
-            isDirectory: false,
-            members: [{ relativePath: item.name, size: item.size, hash, physicalId: item.physicalId }]
-          })),
-          matches.length
-        )
+      } else {
+        // 快速模式：直接用 64KB 指紋 + 大小 + 名稱 + 修改日期 的分組結果當最終結果
+        for (const candidates of fullCandidates) {
+          if (requireCrossSide && !hasBothSides(candidates)) continue
+          const shown = candidates.filter((item) => visibleItem(item))
+          if (shown.length === 0) continue
+          addGroup(
+            groups,
+            'file',
+            `quick:${candidates[0].size}\0${candidates[0].name}\0${Math.floor(candidates[0].mtime / 1000)}`,
+            shown.map((item) => ({
+              ...item,
+              isDirectory: false,
+              members: [{ relativePath: item.name, size: item.size, hash: '', physicalId: item.physicalId }]
+            })),
+            candidates.length
+          )
+        }
       }
     }
 

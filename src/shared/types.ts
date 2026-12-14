@@ -211,7 +211,8 @@ export interface CompareRequest {
   includeFolders: boolean
   maxDepth: number | null
   sameFolderName: boolean
-  strict: boolean
+  /** 是否計算完整 SHA-256 內容雜湊；false 時快速模式僅以 64KB 指紋 + 名稱 + 修改日期 + 大小分組 */
+  hashContent?: boolean
 }
 
 export interface CompareMember {

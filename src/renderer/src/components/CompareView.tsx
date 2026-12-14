@@ -274,7 +274,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
   const [sameFolderName, setSameFolderName] = useState(true)
-  const [strict, setStrict] = useState(false)
+  /** 詳細比對（含 SHA-256）vs 默認比對（僅 64KB 指紋 + 名稱 + 修改日期 + 大小） */
+  const [hashContent, setHashContent] = useState(true)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
   const [progress, setProgress] = useState<CompareProgress | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
@@ -509,7 +510,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         includeFolders,
         maxDepth,
         sameFolderName,
-        strict
+        hashContent
       })
       jobRef.current = jobId
       if (pendingCancelRef.current) {
@@ -657,7 +658,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           <label><input type="checkbox" checked={includeFiles} onChange={(event) => setIncludeFiles(event.target.checked)} />{t('compareFiles')}</label>
           <label><input type="checkbox" checked={includeFolders} onChange={(event) => setIncludeFolders(event.target.checked)} />{t('compareFolders')}</label>
           <label><input type="checkbox" checked={sameFolderName} disabled={!includeFolders} onChange={(event) => setSameFolderName(event.target.checked)} />{t('compareSameName')}</label>
-          <label><input type="checkbox" checked={strict} onChange={(event) => setStrict(event.target.checked)} />{t('compareStrict')}</label>
+          <span className="compare-mode">
+            <label><input type="radio" name="compareMode" checked={!hashContent} onChange={() => setHashContent(false)} />{t('compareModeQuick')}</label>
+            <label><input type="radio" name="compareMode" checked={hashContent} onChange={() => setHashContent(true)} />{t('compareModeFull')}</label>
+          </span>
           <label><input type="checkbox" checked={includeHidden} onChange={(event) => setIncludeHidden(event.target.checked)} />{t('compareIncludeHidden')}</label>
           <select
             className="compact-select"
