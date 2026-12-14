@@ -75,6 +75,7 @@ export function HistoryView({ hidden = false }: { hidden?: boolean }): ReactElem
       const destination = result.results[0]?.destination
       setMessage(destination ? t('historyRestoredTo', { path: destination }) : t('historyRestoreDone'))
       await load()
+      await useAppStore.getState().reloadDir()
     } catch (cause) {
       setError((cause as Error).message)
     } finally {

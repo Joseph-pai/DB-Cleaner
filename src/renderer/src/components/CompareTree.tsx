@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useId, useRef, useState, type ReactElement } from 'react'
 import type { DeviceInfo, FileEntry } from '../../../shared/types'
 import { compareSelectionState, deviceSelectionState, type CompareSelection, type CompareSelectionEntry } from '../../../shared/compare-tree'
 import { useI18n } from '../i18n'
@@ -10,6 +10,8 @@ interface TreeNodeProps {
   isDirectory: boolean
   selection: CompareSelection
   includeHidden: boolean
+  refreshVersion: number
+  watchOwner: string
   disabled: boolean
   /** 所有頂層裝置路徑，用於判斷裝置勾選互不連動 */
   devicePaths: string[]
@@ -24,6 +26,8 @@ function TreeNode({
   isDirectory,
   selection,
   includeHidden,
+  refreshVersion,
+  watchOwner,
   disabled,
   devicePaths,
   isDeviceNode = false,
@@ -32,15 +36,58 @@ function TreeNode({
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<FileEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
+  const loadRequest = useRef(0)
+  const expandedRef = useRef(expanded)
+  const childrenRef = useRef(children)
+  const loadingRef = useRef(loading)
+  expandedRef.current = expanded
+  childrenRef.current = children
+  loadingRef.current = loading
   const { t } = useI18n()
   const state = isDeviceNode
     ? deviceSelectionState(selection, path, devicePaths)
     : compareSelectionState(selection, path)
 
-  // 隱藏檔設定改變後，已載入的子項目需要重新取得
+  const loadChildren = async () => {
+    const request = ++loadRequest.current
+    setLoading(true)
+    try {
+      const result = await window.api.readDir(path, includeHidden)
+      if (request !== loadRequest.current) return
+      setChildren(includeHidden ? result.entries : result.entries.filter((entry) => !entry.name.startsWith('.')))
+    } catch {
+      if (request === loadRequest.current) setChildren([])
+    } finally {
+      if (request === loadRequest.current) setLoading(false)
+    }
+  }
+
+  // 已展開節點立即重讀；收合但有快取的節點只作廢，下次展開時取得最新內容
   useEffect(() => {
-    setChildren(null)
-  }, [includeHidden])
+    if (expandedRef.current && (childrenRef.current !== null || loadingRef.current)) {
+      void loadChildren()
+      return
+    }
+    if (!expandedRef.current && (childrenRef.current !== null || loadingRef.current)) {
+      loadRequest.current += 1
+      setChildren(null)
+      setLoading(false)
+    }
+  }, [includeHidden, refreshVersion])
+
+  useEffect(() => () => {
+    loadRequest.current += 1
+  }, [])
+
+  const watched = expanded || children !== null
+  useEffect(() => {
+    if (!watched) return
+    const owner = `${watchOwner}:${path}`
+    void window.api.watchDirectories(owner, [path])
+    return () => {
+      void window.api.watchDirectories(owner, [])
+    }
+  }, [path, watchOwner, watched])
 
   const toggle = async () => {
     if (expanded) {
@@ -49,15 +96,7 @@ function TreeNode({
     }
     setExpanded(true)
     if (children) return
-    setLoading(true)
-    try {
-      const result = await window.api.readDir(path, includeHidden)
-      setChildren(includeHidden ? result.entries : result.entries.filter((entry) => !entry.name.startsWith('.')))
-    } catch {
-      setChildren([])
-    } finally {
-      setLoading(false)
-    }
+    await loadChildren()
   }
 
   return (
@@ -94,6 +133,8 @@ function TreeNode({
               isDirectory={child.isDirectory}
               selection={selection}
               includeHidden={includeHidden}
+              refreshVersion={refreshVersion}
+              watchOwner={watchOwner}
               disabled={disabled}
               devicePaths={devicePaths}
               onToggle={onToggle}
@@ -110,6 +151,7 @@ export function CompareTree({
   devices,
   selection,
   includeHidden,
+  refreshVersion,
   disabled,
   onToggle,
   onClear,
@@ -119,12 +161,14 @@ export function CompareTree({
   devices: DeviceInfo[]
   selection: CompareSelection
   includeHidden: boolean
+  refreshVersion: number
   disabled: boolean
   onToggle: (node: CompareSelectionEntry) => void
   onClear: () => void
   onAddCurrent?: () => void
 }): ReactElement {
   const { t } = useI18n()
+  const watchOwner = useId()
   const devicePaths = devices.map((device) => device.path)
   return (
     <div className="tree-pane">
@@ -150,6 +194,8 @@ export function CompareTree({
             isDirectory
             selection={selection}
             includeHidden={includeHidden}
+            refreshVersion={refreshVersion}
+            watchOwner={watchOwner}
             disabled={disabled}
             devicePaths={devicePaths}
             isDeviceNode

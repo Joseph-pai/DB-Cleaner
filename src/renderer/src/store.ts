@@ -29,6 +29,8 @@ interface AppState {
   skippedCount: number
   loadingDir: boolean
   dirError: string | null
+  /** 所有目錄樹共用的刷新版本，變更時比對樹也會作廢或重讀快取 */
+  directoryVersion: number
   sort: { key: SortKey; order: SortOrder }
   expanded: Record<string, boolean>
   children: Record<string, FileEntry[] | undefined>
@@ -85,6 +87,8 @@ async function loadDirectoryChildren(path: string, includeHidden: boolean): Prom
   return sortEntries(directories, 'name', 'asc')
 }
 
+let directoryRequest = 0
+
 export const useAppStore = create<AppState>((set, get) => ({
   platform: 'darwin',
   homeDir: '',
@@ -96,6 +100,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   skippedCount: 0,
   loadingDir: false,
   dirError: null,
+  directoryVersion: 0,
   sort: { key: 'name', order: 'asc' },
   expanded: {},
   children: {},
@@ -156,6 +161,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   async openDir(path) {
+    const request = ++directoryRequest
     set({
       cwd: path,
       loadingDir: true,
@@ -168,20 +174,84 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
     try {
       const result = await window.api.readDir(path, get().showHidden)
+      if (request !== directoryRequest || get().cwd !== path) return
       const entries = get().showSystemFiles
         ? result.entries
         : result.entries.filter((entry) => !isSystemFile(entry.name))
       set({ entries, skippedCount: result.skipped.length, loadingDir: false })
     } catch (error) {
+      if (request !== directoryRequest || get().cwd !== path) return
       set({ entries: [], loadingDir: false, dirError: (error as Error).message })
     }
   },
 
   async reloadDir() {
-    const { cwd } = get()
+    set((state) => ({ directoryVersion: state.directoryVersion + 1 }))
+    const snapshot = get()
+    const { cwd } = snapshot
     if (!cwd) return
-    set((state) => ({ children: { ...state.children, [cwd]: undefined } }))
-    await get().openDir(cwd)
+    const request = ++directoryRequest
+    const paths = [...new Set([
+      cwd,
+      ...Object.keys(snapshot.children).filter((path) => snapshot.children[path] !== undefined || snapshot.expanded[path]),
+      ...Object.keys(snapshot.expanded).filter((path) => snapshot.expanded[path])
+    ])]
+    set({ loadingDir: true, dirError: null })
+    const results = await Promise.all(
+      paths.map(async (path) => {
+        try {
+          const result = await window.api.readDir(path, snapshot.showHidden)
+          const entries = snapshot.showSystemFiles
+            ? result.entries
+            : result.entries.filter((entry) => !isSystemFile(entry.name))
+          return { path, entries, skippedCount: result.skipped.length, error: null }
+        } catch (error) {
+          return { path, entries: [] as FileEntry[], skippedCount: 0, error: (error as Error).message }
+        }
+      })
+    )
+    if (request !== directoryRequest || get().cwd !== cwd) return
+
+    const current = get()
+    const checkedPaths = new Set([
+      ...current.selection,
+      ...current.selectionExcludes,
+      ...current.deepSearch.items.map((entry) => entry.path),
+      ...(current.activeEntry ? [current.activeEntry.path] : [])
+    ])
+    const existing = new Set(await window.api.existingPaths([...checkedPaths]))
+    if (request !== directoryRequest || get().cwd !== cwd) return
+    const latest = get()
+    const wasRemoved = (path: string) => checkedPaths.has(path) && !existing.has(path)
+    const children = { ...latest.children }
+    let entries = latest.entries
+    let skippedCount = latest.skippedCount
+    let dirError: string | null = null
+    for (const result of results) {
+      children[result.path] = sortEntries(
+        result.entries.filter((entry) => entry.isDirectory),
+        'name',
+        'asc'
+      )
+      if (result.path !== cwd) continue
+      entries = result.entries
+      skippedCount = result.skippedCount
+      dirError = result.error
+    }
+    set({
+      entries,
+      skippedCount,
+      children,
+      loadingDir: false,
+      dirError,
+      selection: latest.selection.filter((path) => !wasRemoved(path)),
+      selectionExcludes: latest.selectionExcludes.filter((path) => !wasRemoved(path)),
+      activeEntry: latest.activeEntry && wasRemoved(latest.activeEntry.path) ? null : latest.activeEntry,
+      deepSearch: {
+        ...latest.deepSearch,
+        items: latest.deepSearch.items.filter((entry) => !wasRemoved(entry.path))
+      }
+    })
   },
 
   async toggleExpand(path) {

@@ -850,6 +850,7 @@ export default function App(): ReactElement {
   const devices = useAppStore((state) => state.devices)
   const cwd = useAppStore((state) => state.cwd)
   const children = useAppStore((state) => state.children)
+  const expanded = useAppStore((state) => state.expanded)
   const dirError = useAppStore((state) => state.dirError)
   const loadingDir = useAppStore((state) => state.loadingDir)
   const sort = useAppStore((state) => state.sort)
@@ -920,6 +921,43 @@ export default function App(): ReactElement {
   useEffect(() => {
     void init()
   }, [init])
+
+  useEffect(() => {
+    let timer: number | undefined
+    const refresh = () => {
+      if (timer !== undefined) window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        timer = undefined
+        void useAppStore.getState().reloadDir()
+      }, 150)
+    }
+    const visibilityHandler = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const unsubscribe = window.api.onDirectoriesChanged(refresh)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', visibilityHandler)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', visibilityHandler)
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    const paths = [...new Set([
+      cwd,
+      ...devices.map((device) => device.path),
+      ...Object.keys(children).filter((path) => children[path] !== undefined || expanded[path]),
+      ...Object.keys(expanded).filter((path) => expanded[path])
+    ].filter(Boolean))]
+    void window.api.watchDirectories('browser', paths)
+  }, [cwd, devices, children, expanded])
+
+  useEffect(() => () => {
+    void window.api.watchDirectories('browser', [])
+  }, [])
 
   useEffect(() => {
     localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout))

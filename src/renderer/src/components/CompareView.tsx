@@ -296,6 +296,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const saveSettings = useAppStore((state) => state.saveSettings)
   const compareRequest = useAppStore((state) => state.compareRequest)
   const setCompareSummary = useAppStore((state) => state.setCompareSummary)
+  const directoryVersion = useAppStore((state) => state.directoryVersion)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [sourceSelection, setSourceSelection] = useState<CompareSelection>(
     cwd ? { includes: [{ path: cwd, isDirectory: true }], excludes: [] } : emptyCompareSelection
@@ -349,6 +350,32 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     seededRef.current = true
     setSourceSelection({ includes: [{ path: cwd, isDirectory: true }], excludes: [] })
   }, [cwd, compareRequest])
+
+  useEffect(() => {
+    let active = true
+    const requested = new Set<string>()
+    for (const selection of [sourceSelection, targetSelection]) {
+      for (const item of selection.includes) requested.add(item.path)
+      for (const path of selection.excludes) requested.add(path)
+    }
+    if (requested.size === 0) return
+    void window.api.existingPaths([...requested]).then((paths) => {
+      if (!active) return
+      const existing = new Set(paths)
+      const keep = (path: string) => !requested.has(path) || existing.has(path)
+      setSourceSelection((current) => ({
+        includes: current.includes.filter((item) => keep(item.path)),
+        excludes: current.excludes.filter(keep)
+      }))
+      setTargetSelection((current) => ({
+        includes: current.includes.filter((item) => keep(item.path)),
+        excludes: current.excludes.filter(keep)
+      }))
+    }).catch(() => undefined)
+    return () => {
+      active = false
+    }
+  }, [directoryVersion])
 
   useEffect(() => {
     const offProgress = window.api.onCompareProgress((payload) => {
@@ -701,6 +728,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             devices={devices}
             selection={sourceSelection}
             includeHidden={includeHidden}
+            refreshVersion={directoryVersion}
             disabled={status === 'running'}
             onToggle={(node) =>
               setSourceSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))
@@ -715,6 +743,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             devices={devices}
             selection={targetSelection}
             includeHidden={includeHidden}
+            refreshVersion={directoryVersion}
             disabled={status === 'running'}
             onToggle={(node) =>
               setTargetSelection((current) => toggleCompareSelection(current, node.path, node.isDirectory))

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { lstat, mkdir, readdir, stat, writeFile } from 'node:fs/promises'
+import { watch, type FSWatcher } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -265,6 +266,59 @@ async function findLogEntry(id: unknown): Promise<OperationLogEntry> {
 /** 每個視窗的遞迴搜尋取消旗標 */
 const searchTokens = new Map<number, { cancelled: boolean }>()
 
+/** 每個視窗只監聽目前／已展開／已載入的目錄，不遞迴監聽整個裝置 */
+interface DirectoryWatchState {
+  owners: Map<string, Set<string>>
+  requests: Map<string, number>
+  watchers: Map<string, FSWatcher>
+  timer: ReturnType<typeof setTimeout> | null
+}
+
+const directoryWatchStates = new Map<number, DirectoryWatchState>()
+
+function clearDirectoryWatches(id: number): void {
+  const state = directoryWatchStates.get(id)
+  if (!state) return
+  if (state.timer) clearTimeout(state.timer)
+  for (const watcher of state.watchers.values()) watcher.close()
+  directoryWatchStates.delete(id)
+}
+
+function queueDirectoryChange(sender: Electron.WebContents, state: DirectoryWatchState): void {
+  if (state.timer) clearTimeout(state.timer)
+  state.timer = setTimeout(() => {
+    state.timer = null
+    if (!sender.isDestroyed()) sender.send('fs:changed')
+  }, 250)
+}
+
+function syncDirectoryWatches(sender: Electron.WebContents, state: DirectoryWatchState): void {
+  const desired = new Set<string>()
+  for (const paths of state.owners.values()) {
+    for (const path of paths) desired.add(path)
+  }
+  for (const [path, watcher] of state.watchers) {
+    if (desired.has(path)) continue
+    watcher.close()
+    state.watchers.delete(path)
+  }
+  for (const path of desired) {
+    if (state.watchers.has(path)) continue
+    try {
+      const watcher = watch(path, { persistent: false }, () => queueDirectoryChange(sender, state))
+      state.watchers.set(path, watcher)
+      watcher.on('error', () => {
+        if (state.watchers.get(path) !== watcher) return
+        watcher.close()
+        state.watchers.delete(path)
+        queueDirectoryChange(sender, state)
+      })
+    } catch {
+      // 目錄可能剛被移除；讀取刷新會更新畫面，稍後同步時再嘗試監聽
+    }
+  }
+}
+
 export function registerIpc(): void {
   registerMediaIpc()
 
@@ -295,6 +349,51 @@ export function registerIpc(): void {
   ipcMain.handle('fs:read-dir', (_event, target: unknown, includeHidden: unknown) => {
     if (typeof target !== 'string') throw new Error('無效的路徑')
     return readDirectory(target, includeHidden !== false)
+  })
+
+  ipcMain.handle('fs:existing-paths', async (_event, paths: unknown) => {
+    if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) {
+      throw new Error('無效的路徑檢查參數')
+    }
+    const existing = await Promise.all(
+      (paths as string[]).map(async (path) => {
+        try {
+          await lstat(await ensureAuthorized(path))
+          return path
+        } catch {
+          return null
+        }
+      })
+    )
+    return existing.filter((path): path is string => path !== null)
+  })
+
+  ipcMain.handle('fs:watch-directories', async (event, owner: unknown, paths: unknown) => {
+    if (typeof owner !== 'string' || !Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) {
+      throw new Error('無效的目錄監聽參數')
+    }
+    let state = directoryWatchStates.get(event.sender.id)
+    if (!state) {
+      state = { owners: new Map(), requests: new Map(), watchers: new Map(), timer: null }
+      directoryWatchStates.set(event.sender.id, state)
+      event.sender.once('destroyed', () => clearDirectoryWatches(event.sender.id))
+    }
+    const request = (state.requests.get(owner) ?? 0) + 1
+    state.requests.set(owner, request)
+    const authorized = new Set<string>()
+    await Promise.all(
+      (paths as string[]).map(async (path) => {
+        try {
+          authorized.add(await ensureAuthorized(path))
+        } catch {
+          // 已移除或無權限的路徑不需監聽，刷新仍會由其他目錄事件觸發
+        }
+      })
+    )
+    if (event.sender.isDestroyed() || state.requests.get(owner) !== request) return
+    if (authorized.size > 0) state.owners.set(owner, authorized)
+    else state.owners.delete(owner)
+    syncDirectoryWatches(event.sender, state)
   })
 
   ipcMain.handle('fs:check-access', async (_event, paths: unknown) => {
@@ -691,4 +790,5 @@ export function registerIpc(): void {
 export function disposeIpc(): void {
   cancelAllCompares()
   cancelAllScans()
+  for (const id of directoryWatchStates.keys()) clearDirectoryWatches(id)
 }

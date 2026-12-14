@@ -31,6 +31,9 @@ export interface DbCleanerApi {
   openPermissionSettings: () => Promise<boolean>
   listDevices: () => Promise<DeviceInfo[]>
   readDir: (target: string, includeHidden?: boolean) => Promise<ReadDirResult>
+  existingPaths: (paths: string[]) => Promise<string[]>
+  watchDirectories: (owner: string, paths: string[]) => Promise<void>
+  onDirectoriesChanged: (callback: () => void) => () => void
   mediaSource: (request: MediaSourceRequest) => Promise<MediaSource>
   setMediaPlayback: (active: boolean) => Promise<void>
   getSettings: () => Promise<AppSettings>
