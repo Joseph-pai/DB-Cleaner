@@ -190,53 +190,67 @@ function GroupCard({
           {keepExternal ? (
             <div className="notice error">{t('compareKeepExternal')}</div>
           ) : null}
-          {group.items.map((item) => {
-            const isKeep = keep === item.path
-            return (
-              <div className={`compare-item${isKeep ? ' keeping' : ''}`} key={item.path}>
-                <input
-                  type="radio"
-                  name={`keep-${group.id}`}
-                  checked={isKeep}
-                  onChange={() => onKeep(item.path)}
-                  onClick={() => {
-                    // 再次點擊已選取的主要保留可取消
-                    if (isKeep) onKeep(null)
-                  }}
-                  aria-label={t('compareKeepAria', { path: item.path })}
-                />
-                <span className={isKeep ? 'badge green' : 'badge gray'}>
-                  {isKeep ? t('comparePrimaryKeep') : t('compareSetKeep')}
-                </span>
-                {item.side === 'source' ? <span className="badge blue">{t('compareSource')}</span> : null}
-                {item.side === 'target' ? <span className="badge green">{t('compareTarget')}</span> : null}
-                <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
-                  {isExternalPath(devices, item.path) ? t('external') : t('local')}
-                </span>
-                <div className="compare-path" title={item.path}>
-                  <strong>{item.path}</strong>
-                  <small>
-                    {formatDate(item.mtime)}・{formatBytes(item.size)}
-                    {item.isDirectory && (item.ignoredFiles ?? 0) > 0
-                      ? t('compareIgnoredItems', {
-                          count: item.ignoredFiles ?? 0,
-                          size: formatBytes(item.ignoredBytes ?? 0)
-                        })
-                      : ''}
-                  </small>
-                </div>
-                <label className="clean-check">
+          {(() => {
+            const sourceItem = group.items.find((it) => it.side === 'source')
+            const targetItem = group.items.find((it) => it.side === 'target')
+            const targetNewer = sourceItem && targetItem && targetItem.mtime > sourceItem.mtime + 1000
+            const sourceNewer = sourceItem && targetItem && sourceItem.mtime > targetItem.mtime + 1000
+            return group.items.map((item) => {
+              const isKeep = keep === item.path
+              const expiredClass = item.side === 'target' && targetNewer ? ' expired-target' : item.side === 'source' && sourceNewer ? ' expired-source' : ''
+              const expiredTitle = item.side === 'target' && targetNewer
+                ? t('compareExpiredTarget', { date: formatDate(targetItem!.mtime) })
+                : item.side === 'source' && sourceNewer
+                  ? t('compareExpiredSource', { date: formatDate(sourceItem!.mtime) })
+                  : ''
+              return (
+                <div className={`compare-item${isKeep ? ' keeping' : ''}${expiredClass}`} key={item.path} title={expiredTitle || undefined}>
                   <input
-                    type="checkbox"
-                    checked={selected.includes(item.path)}
-                    disabled={isKeep || (group.items.length > 1 && !keep)}
-                    onChange={() => onSelect(item.path)}
+                    type="radio"
+                    name={`keep-${group.id}`}
+                    checked={isKeep}
+                    onChange={() => onKeep(item.path)}
+                    onClick={() => {
+                      // 再次點擊已選取的主要保留可取消
+                      if (isKeep) onKeep(null)
+                    }}
+                    aria-label={t('compareKeepAria', { path: item.path })}
                   />
-                  {t('compareClean')}
-                </label>
-              </div>
-            )
-          })}
+                  {targetNewer && item.side === 'target' ? <span className="badge red">{t('compareExpiredTarget', { date: '' }).split('：')[0]}</span> : null}
+                  {sourceNewer && item.side === 'source' ? <span className="badge red">{t('compareExpiredSource', { date: '' }).split('：')[0]}</span> : null}
+                  <span className={isKeep ? 'badge green' : 'badge gray'}>
+                    {isKeep ? t('comparePrimaryKeep') : t('compareSetKeep')}
+                  </span>
+                  {item.side === 'source' ? <span className="badge blue">{t('compareSource')}</span> : null}
+                  {item.side === 'target' ? <span className="badge green">{t('compareTarget')}</span> : null}
+                  <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
+                    {isExternalPath(devices, item.path) ? t('external') : t('local')}
+                  </span>
+                  <div className="compare-path">
+                    <strong>{item.path}</strong>
+                    <small>
+                      {formatDate(item.mtime)}・{formatBytes(item.size)}
+                      {item.isDirectory && (item.ignoredFiles ?? 0) > 0
+                        ? t('compareIgnoredItems', {
+                            count: item.ignoredFiles ?? 0,
+                            size: formatBytes(item.ignoredBytes ?? 0)
+                          })
+                        : ''}
+                    </small>
+                  </div>
+                  <label className="clean-check">
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(item.path)}
+                      disabled={isKeep || (group.items.length > 1 && !keep)}
+                      onChange={() => onSelect(item.path)}
+                    />
+                    {t('compareClean')}
+                  </label>
+                </div>
+              )
+            })
+          })()}
           {group.kind === 'folder' ? (
             <details className="compare-members">
               <summary>{t('compareMemberDetails', { count: group.items[0].members.length })}</summary>
@@ -441,6 +455,22 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setTypeError('')
     } catch (cause) {
       setTypeError((cause as Error).message)
+    }
+  }
+
+  /** 可見結果中所有 target 側 item 的路徑 */
+  const visibleTargetPaths = useMemo(
+    () => visibleGroups.flatMap(({ group }) => group.items.filter((item) => item.side === 'target').map((item) => item.path)),
+    [visibleGroups]
+  )
+
+  /** 全選可見結果中的 target 項目；已全選時改為清除 */
+  const toggleSelectAll = () => {
+    const allSelected = visibleTargetPaths.length > 0 && visibleTargetPaths.every((path) => selected.includes(path))
+    if (allSelected) {
+      setSelected((current) => current.filter((path) => !visibleTargetPaths.includes(path)))
+    } else {
+      setSelected((current) => [...new Set([...current, ...visibleTargetPaths])])
     }
   }
 
@@ -797,6 +827,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               value={groupSearch}
               onChange={(event) => setGroupSearch(event.target.value)}
             />
+            <button
+              className="btn sm"
+              disabled={visibleTargetPaths.length === 0}
+              onClick={toggleSelectAll}
+              title={visibleTargetPaths.length > 0 && visibleTargetPaths.every((p) => selected.includes(p)) ? t('compareClearSelection') : t('compareSelectAll')}
+            >
+              {visibleTargetPaths.length > 0 && visibleTargetPaths.every((p) => selected.includes(p)) ? t('compareClearSelection') : t('compareSelectAll')}
+            </button>
             <div className="view-switch">
               <button className={groupKind === 'all' ? 'active' : ''} onClick={() => setGroupKind('all')}>{t('compareGroupsAll')}</button>
               <button className={groupKind === 'file' ? 'active' : ''} onClick={() => setGroupKind('file')}>{t('compareOnlyFiles')}</button>
