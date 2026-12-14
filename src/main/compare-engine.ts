@@ -75,6 +75,7 @@ export interface CompareOptions extends Partial<Omit<CompareRequest, 'sources'>>
 }
 
 function classifyError(error: unknown): SkipReason {
+  if (error instanceof ReadTimeoutError) return 'timeout'
   const code = (error as NodeJS.ErrnoException)?.code
   if (code === 'EACCES' || code === 'EPERM') return 'permission'
   if (code === 'ENOENT') return 'missing'
@@ -156,18 +157,51 @@ async function quickFingerprint(candidate: Candidate, shouldCancel?: () => boole
   }
 }
 
-/** 計算單一檔案完整 SHA-256，供清理前驗證使用 */
-export async function hashFile(target: string, shouldCancel?: () => boolean): Promise<string> {
+/** 讀取閒置逾時：超過此時間沒有任何資料區塊進來即視為讀取卡住 */
+const READ_IDLE_TIMEOUT_MS = 30_000
+
+export class ReadTimeoutError extends Error {
+  constructor(target: string, timeoutMs: number) {
+    super(`讀取逾時（${Math.round(timeoutMs / 1000)} 秒未收到資料）：${target}`)
+    this.name = 'ReadTimeoutError'
+  }
+}
+
+/** 計算單一檔案完整 SHA-256，供清理前驗證使用；閒置逾時會中止讀取避免整個比對卡住 */
+export async function hashFile(
+  target: string,
+  shouldCancel?: () => boolean,
+  idleTimeoutMs = READ_IDLE_TIMEOUT_MS
+): Promise<string> {
   const hash = createHash('sha256')
   const stream = createReadStream(target)
-  for await (const chunk of stream) {
-    if (shouldCancel?.()) {
-      stream.destroy()
-      throw new CompareCancelledError()
-    }
-    hash.update(chunk as Buffer)
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const arm = (): void => {
+        if (timer) clearTimeout(timer)
+        timer = setTimeout(() => {
+          stream.destroy()
+          reject(new ReadTimeoutError(target, idleTimeoutMs))
+        }, idleTimeoutMs)
+      }
+      arm()
+      stream.on('data', (chunk) => {
+        arm()
+        if (shouldCancel?.()) {
+          stream.destroy()
+          reject(new CompareCancelledError())
+          return
+        }
+        hash.update(chunk as Buffer)
+      })
+      stream.on('end', () => resolve(hash.digest('hex')))
+      stream.on('error', (error) => reject(error))
+    })
+  } finally {
+    if (timer) clearTimeout(timer)
+    stream.destroy()
   }
-  return hash.digest('hex')
 }
 
 async function fullFingerprint(candidate: Candidate, shouldCancel?: () => boolean): Promise<string> {
@@ -530,7 +564,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       for (const folder of folders) {
         checkCancel()
         // 子樹含有讀取失敗的資料夾時不納入比對，避免誤判為重複
-        if (dirtyDirs.some((dir) => dir === folder.path || dir.startsWith(folder.path + sep))) continue
+        if (dirtyDirs.some((dir) => dir === folder.path || dir.startsWith(folder.path + sep))) {
+          processed += 1
+          report(folder.path)
+          continue
+        }
         const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
         const members: Candidate[] = []
         const memberIds = new Set<string>()
@@ -543,7 +581,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           memberIds.add(item.physicalId)
           members.push(item)
         }
-        if (members.length === 0) continue
+        if (members.length === 0) {
+          processed += 1
+          report(folder.path)
+          continue
+        }
         const signature = createHash('sha256')
         for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
         const key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
@@ -559,40 +601,56 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         (entries) =>
           entries.length > 1 && (!requireCrossSide || hasBothSides(entries.map((entry) => entry.folder)))
       )
+      // 同一實體檔案可能同時屬於多個資料夾，先去重再計算，並以檔案為單位回報進度
+      const uniqueMembers = new Map<string, Candidate>()
+      for (const entries of candidates) {
+        for (const { members } of entries) {
+          for (const member of members) {
+            if (!uniqueMembers.has(member.physicalId)) uniqueMembers.set(member.physicalId, member)
+          }
+        }
+      }
       processed = 0
-      total = candidates.reduce((sum, entries) => sum + entries.length, 0)
+      total = uniqueMembers.size
       report('', true)
+      const memberHashes = new Map<string, string>()
+      const unreadableMembers = new Set<string>()
+      await mapLimit([...uniqueMembers.values()], concurrency, async (member) => {
+        checkCancel()
+        try {
+          memberHashes.set(member.physicalId, await ensureFull(member))
+        } catch (error) {
+          if (error instanceof CompareCancelledError) throw error
+          unreadableMembers.add(member.physicalId)
+          skip(member.path, error)
+        }
+        processed += 1
+        report(member.path)
+      })
+      report('', true)
+
       const folderGroups = new Map<string, { hash: string; items: CompareItem[] }>()
       for (const entries of candidates) {
-        await mapLimit(entries, concurrency, async ({ folder, members }) => {
+        for (const { folder, members } of entries) {
           checkCancel()
-          try {
-            const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
-            const hashed: CompareMember[] = []
-            for (const member of members) {
-              checkCancel()
-              hashed.push({
-                relativePath: member.path.slice(prefix.length),
-                size: member.size,
-                hash: await ensureFull(member),
-                physicalId: member.physicalId
-              })
-            }
-            const hash = createHash('sha256')
-            for (const member of hashed) hash.update(`${member.relativePath}\0${member.size}\0${member.hash}\n`)
-            const fingerprint = hash.digest('hex')
-            const key = `${sameFolderName ? folder.name : ''}\0${fingerprint}`
-            const size = hashed.reduce((sum, member) => sum + member.size, 0)
-            const matches = folderGroups.get(key) ?? { hash: fingerprint, items: [] }
-            matches.items.push({ ...folder, size, isDirectory: true, members: hashed })
-            folderGroups.set(key, matches)
-          } catch (error) {
-            if (error instanceof CompareCancelledError) throw error
-            skip(folder.path, error)
-          }
-          processed += 1
-          report(folder.path)
-        })
+          // 有成員讀取失敗的資料夾不納入比對，避免誤判為重複
+          if (members.some((member) => unreadableMembers.has(member.physicalId))) continue
+          const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
+          const hashed: CompareMember[] = members.map((member) => ({
+            relativePath: member.path.slice(prefix.length),
+            size: member.size,
+            hash: memberHashes.get(member.physicalId) ?? '',
+            physicalId: member.physicalId
+          }))
+          const hash = createHash('sha256')
+          for (const member of hashed) hash.update(`${member.relativePath}\0${member.size}\0${member.hash}\n`)
+          const fingerprint = hash.digest('hex')
+          const key = `${sameFolderName ? folder.name : ''}\0${fingerprint}`
+          const size = hashed.reduce((sum, member) => sum + member.size, 0)
+          const matches = folderGroups.get(key) ?? { hash: fingerprint, items: [] }
+          matches.items.push({ ...folder, size, isDirectory: true, members: hashed })
+          folderGroups.set(key, matches)
+        }
       }
       const measureIgnored = async (
         folderPath: string

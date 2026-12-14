@@ -164,6 +164,7 @@ const zhTW = {
   skipReasonOffline: '裝置離線',
   skipReasonExcluded: '排除清單',
   skipReasonError: '讀取錯誤',
+  skipReasonTimeout: '讀取逾時',
   skippedTitle: '略過項目',
   skippedHint:
     '權限不足、裝置離線與排除清單中的項目不會被掃描，也不會被修改。系統關鍵目錄（如 /System、C:\\Windows）一律禁止刪除或移動。',
@@ -552,6 +553,7 @@ const zhCN: Record<TranslationKey, string> = {
   skipReasonOffline: '设备离线',
   skipReasonExcluded: '排除清单',
   skipReasonError: '读取错误',
+  skipReasonTimeout: '读取超时',
   skippedTitle: '略过项目',
   skippedHint:
     '权限不足、设备离线与排除清单中的项目不会被扫描，也不会被修改。系统关键目录（如 /System、C:\\Windows）一律禁止删除或移动。',
@@ -929,6 +931,7 @@ const en: Record<TranslationKey, string> = {
   skipReasonOffline: 'Device offline',
   skipReasonExcluded: 'Excluded',
   skipReasonError: 'Read error',
+  skipReasonTimeout: 'Read timeout',
   skippedTitle: 'Skipped items',
   skippedHint:
     'Items that lack permission, live on an offline device or match the exclusion list are not scanned and never modified. System-critical folders such as /System and C:\\Windows can never be deleted or moved.',

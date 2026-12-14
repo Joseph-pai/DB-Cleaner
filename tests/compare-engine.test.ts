@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createWriteStream } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { link, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CompareCancelledError, compareRoots } from '../src/main/compare-engine'
+import { CompareCancelledError, ReadTimeoutError, compareRoots, hashFile } from '../src/main/compare-engine'
 
 let root = ''
 
@@ -334,5 +336,52 @@ describe('compareRoots 取消', () => {
         shouldCancel: () => foldersPhase && (checks += 1) > 40
       })
     ).rejects.toBeInstanceOf(CompareCancelledError)
+  })
+})
+
+describe('compareRoots 資料夾指紋進度', () => {
+  it('巢狀資料夾仍正確比對，且進度可以到達 100%', async () => {
+    const first = join(root, 'a', 'dup')
+    const second = join(root, 'b', 'dup')
+    await mkdir(join(first, 'sub'), { recursive: true })
+    await mkdir(join(second, 'sub'), { recursive: true })
+    const photoA = join(first, 'photo.jpg')
+    const photoB = join(second, 'photo.jpg')
+    await writeFile(photoA, 'content')
+    await writeFile(photoB, 'content')
+    await writeFile(join(first, 'sub', 'nested.txt'), 'nested')
+    await writeFile(join(second, 'sub', 'nested.txt'), 'nested')
+    const date = new Date('2024-03-01T00:00:00Z')
+    for (const path of [photoA, photoB]) await utimes(path, date, date)
+
+    const reports: { processed: number; total: number }[] = []
+    const result = await compareRoots([root], {
+      includeFiles: false,
+      includeFolders: true,
+      onProgress: (progress) => {
+        if (progress.phase === 'folders') {
+          reports.push({ processed: progress.processed, total: progress.total })
+        }
+      }
+    })
+
+    const last = reports[reports.length - 1]
+    expect(last.total).toBeGreaterThan(0)
+    expect(last.processed).toBe(last.total)
+    const folderGroup = result.groups.find((group) => group.kind === 'folder')
+    expect(folderGroup?.items.map((item) => item.path).sort()).toEqual([first, second].sort())
+  })
+})
+
+describe('hashFile 讀取逾時', () => {
+  it.skipIf(process.platform === 'win32')('沒有資料進來時以閒置逾時中止', async () => {
+    const pipe = join(root, 'pipe')
+    execFileSync('mkfifo', [pipe])
+    const writer = createWriteStream(pipe)
+    try {
+      await expect(hashFile(pipe, undefined, 80)).rejects.toBeInstanceOf(ReadTimeoutError)
+    } finally {
+      writer.destroy()
+    }
   })
 })

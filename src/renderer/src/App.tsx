@@ -767,7 +767,8 @@ const skipReasonKeys: Record<string, TranslationKey> = {
   missing: 'skipReasonMissing',
   offline: 'skipReasonOffline',
   excluded: 'skipReasonExcluded',
-  error: 'skipReasonError'
+  error: 'skipReasonError',
+  timeout: 'skipReasonTimeout'
 }
 
 function SkippedDialog({ onClose }: { onClose: () => void }): ReactElement {

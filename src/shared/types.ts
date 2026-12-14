@@ -36,7 +36,7 @@ export interface SearchResponse {
   cancelled: boolean
 }
 
-export type SkipReason = 'permission' | 'missing' | 'offline' | 'excluded' | 'error'
+export type SkipReason = 'permission' | 'missing' | 'offline' | 'excluded' | 'error' | 'timeout'
 
 export interface SkippedItem {
   path: string
