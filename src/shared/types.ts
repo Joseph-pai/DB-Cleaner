@@ -215,6 +215,13 @@ export interface CompareRequest {
   hashContent?: boolean
 }
 
+export interface QuickCleanRequest {
+  root: string
+  includeHidden: boolean
+  hashContent: boolean
+  exclusions: string[]
+}
+
 export interface CompareMember {
   relativePath: string
   size: number

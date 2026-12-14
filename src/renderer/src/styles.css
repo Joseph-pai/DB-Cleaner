@@ -416,6 +416,14 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .status-link { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline; }
 .danger-text { color: var(--red); }
 
+/* Quick cleanup */
+.quick-root-row { display: grid; grid-template-columns: minmax(180px, .8fr) auto minmax(260px, 1.6fr); gap: 8px; padding: 9px; }
+.quick-root-row select, .quick-root-row input { min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink); font-size: 12px; }
+.quick-root-row input { overflow: hidden; text-overflow: ellipsis; }
+.quick-notice { margin: 0 22px 10px; }
+.quick-scan-warning { flex: none; margin: 0; }
+.quick-clean-view .compare-options .empty-hint { margin: 0; flex: 1; min-width: 260px; }
+
 .result-modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(23, 32, 51, .38); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .result-modal { position: relative; width: min(1400px, 94vw); height: min(92vh, 980px); display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: 0 28px 80px rgba(23, 32, 51, .28); overflow: hidden; }
 .result-modal-head { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line); background: #fbfcfe; }

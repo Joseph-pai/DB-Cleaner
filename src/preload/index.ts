@@ -15,6 +15,7 @@ import type {
   MoveRequest,
   OperationBatchResult,
   OperationLogEntry,
+  QuickCleanRequest,
   ReadDirResult,
   RestoreCandidate,
   RestoreConflict,
@@ -94,7 +95,13 @@ const api = {
   onCompareProgress: (callback: (progress: CompareProgress) => void) => subscribe('compare:progress', callback),
   onCompareDone: (callback: (result: CompareResult) => void) => subscribe('compare:done', callback),
   onCompareCancelled: (callback: (jobId: string) => void) => subscribe('compare:cancelled', callback),
-  onCompareError: (callback: (payload: CompareErrorPayload) => void) => subscribe('compare:error', callback)
+  onCompareError: (callback: (payload: CompareErrorPayload) => void) => subscribe('compare:error', callback),
+  startQuickClean: (request: QuickCleanRequest) => ipcRenderer.invoke('quick-clean:start', request) as Promise<string>,
+  cancelQuickClean: (jobId: string) => ipcRenderer.invoke('quick-clean:cancel', jobId) as Promise<boolean>,
+  onQuickCleanProgress: (callback: (progress: CompareProgress) => void) => subscribe('quick-clean:progress', callback),
+  onQuickCleanDone: (callback: (result: CompareResult) => void) => subscribe('quick-clean:done', callback),
+  onQuickCleanCancelled: (callback: (jobId: string) => void) => subscribe('quick-clean:cancelled', callback),
+  onQuickCleanError: (callback: (payload: CompareErrorPayload) => void) => subscribe('quick-clean:error', callback)
 }
 
 contextBridge.exposeInMainWorld('api', api)

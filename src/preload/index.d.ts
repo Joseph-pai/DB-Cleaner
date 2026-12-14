@@ -14,6 +14,7 @@ import type {
   MoveRequest,
   OperationBatchResult,
   OperationLogEntry,
+  QuickCleanRequest,
   ReadDirResult,
   RestoreCandidate,
   RestoreConflict,
@@ -25,6 +26,8 @@ import type {
   SearchRequest,
   SearchResponse
 } from '../shared/types'
+
+type Unsubscribe = () => void
 
 export interface DbCleanerApi {
   appInfo: () => Promise<{ platform: string; version: string; homeDir: string }>
@@ -68,6 +71,12 @@ export interface DbCleanerApi {
   onCompareDone: (callback: (result: CompareResult) => void) => () => void
   onCompareCancelled: (callback: (jobId: string) => void) => () => void
   onCompareError: (callback: (payload: CompareErrorPayload) => void) => () => void
+  startQuickClean: (request: QuickCleanRequest) => Promise<string>
+  cancelQuickClean: (jobId: string) => Promise<boolean>
+  onQuickCleanProgress: (callback: (progress: CompareProgress) => void) => Unsubscribe
+  onQuickCleanDone: (callback: (result: CompareResult) => void) => Unsubscribe
+  onQuickCleanCancelled: (callback: (jobId: string) => void) => Unsubscribe
+  onQuickCleanError: (callback: (payload: CompareErrorPayload) => void) => Unsubscribe
 }
 
 declare global {

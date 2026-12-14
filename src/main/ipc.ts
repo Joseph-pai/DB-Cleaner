@@ -14,6 +14,7 @@ import type {
   OperationBatchResult,
   OperationItemResult,
   OperationLogEntry,
+  QuickCleanRequest,
   ReadDirResult,
   RestoreConflict,
   RestoreConflictCheck,
@@ -49,6 +50,7 @@ import { restoreConflictAction } from '../shared/restore'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare, verifyCompareTargets } from './compare-manager'
+import { cancelAllQuickCleans, cancelQuickClean, startQuickClean } from './quick-clean-manager'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { searchByName } from './search-engine'
 import { registerMediaIpc } from './media'
@@ -727,6 +729,36 @@ export function registerIpc(): void {
     return cancelCompare(jobId)
   })
 
+  ipcMain.handle('quick-clean:start', async (event, request: QuickCleanRequest) => {
+    if (!request || typeof request.root !== 'string' || request.root.trim().length === 0) {
+      throw new Error('快速清理根目錄不可為空')
+    }
+    const root = await ensureAuthorized(request.root)
+    return startQuickClean(
+      event.sender,
+      {
+        sources: [root],
+        sourceRoots: [root],
+        targetRoots: [],
+        excludedPaths: [],
+        protectedPaths: (await loadSettings()).protectedPaths,
+        exclusions: Array.isArray(request.exclusions) ? request.exclusions : [],
+        includeHidden: Boolean(request.includeHidden),
+        includeFiles: true,
+        includeFolders: true,
+        maxDepth: null,
+        sameFolderName: true,
+        hashContent: Boolean(request.hashContent)
+      },
+      join(app.getPath('userData'), 'hash-cache.json')
+    )
+  })
+
+  ipcMain.handle('quick-clean:cancel', (_event, jobId: unknown) => {
+    if (typeof jobId !== 'string') return false
+    return cancelQuickClean(jobId)
+  })
+
   ipcMain.handle('compare:verify', async (_event, targets: unknown) => {
     if (!Array.isArray(targets)) return []
     const list: CompareVerifyTarget[] = []
@@ -789,6 +821,7 @@ export function registerIpc(): void {
 
 export function disposeIpc(): void {
   cancelAllCompares()
+  cancelAllQuickCleans()
   cancelAllScans()
   for (const id of directoryWatchStates.keys()) clearDirectoryWatches(id)
 }

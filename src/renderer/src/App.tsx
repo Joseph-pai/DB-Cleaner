@@ -30,6 +30,7 @@ import { useI18n, type Translate } from './i18n'
 import { Icon, type IconName } from './components/Icon'
 import { HistoryView } from './components/HistoryView'
 import { CompareView } from './components/CompareView'
+import { QuickCleanView } from './components/QuickCleanView'
 import { OperationDialog, type OperationDialogRequest } from './components/OperationDialog'
 import { SettingsModal } from './components/SettingsModal'
 import { Thumbnail } from './components/Thumbnail'
@@ -647,7 +648,7 @@ function StatusBar({
   mode,
   onShowSkipped
 }: {
-  mode: 'browse' | 'compare' | 'history'
+  mode: 'browse' | 'compare' | 'quick-clean' | 'history'
   onShowSkipped: () => void
 }): ReactElement {
   const scan = useAppStore((state) => state.scan)
@@ -826,7 +827,7 @@ export default function App(): ReactElement {
   const [infoOpen, setInfoOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [skippedOpen, setSkippedOpen] = useState(false)
-  const [mode, setMode] = useState<'browse' | 'compare' | 'history'>('browse')
+  const [mode, setMode] = useState<'browse' | 'compare' | 'quick-clean' | 'history'>('browse')
   const [version, setVersion] = useState('')
   useEffect(() => {
     void window.api
@@ -1211,6 +1212,10 @@ export default function App(): ReactElement {
             <Icon name="scan" className="sm" />
             {t('modeCompare')}
           </button>
+          <button className={`mode-tab${mode === 'quick-clean' ? ' active' : ''}`} onClick={() => setMode('quick-clean')}>
+            <Icon name="check" className="sm" />
+            {t('modeQuickClean')}
+          </button>
           <button className={`mode-tab${mode === 'history' ? ' active' : ''}`} onClick={() => setMode('history')}>
             <Icon name="trash" className="sm" />
             {t('modeHistory')}
@@ -1256,6 +1261,7 @@ export default function App(): ReactElement {
         <main className="main-pane">
           <HistoryView hidden={mode !== 'history'} />
           <CompareView hidden={mode !== 'compare'} />
+          <QuickCleanView hidden={mode !== 'quick-clean'} />
           <section className="view" hidden={mode !== 'browse'}>
             <div className="view-head">
               <div style={{ minWidth: 0 }}>
@@ -1485,7 +1491,7 @@ export default function App(): ReactElement {
           ) : (
             <div style={{ padding: 16 }}>
               <p className="empty-hint">
-                {mode === 'compare' ? t('compareInspectorHint') : t('historyInspectorHint')}
+                {mode === 'compare' ? t('compareInspectorHint') : mode === 'quick-clean' ? t('quickIdleHint') : t('historyInspectorHint')}
               </p>
             </div>
           )}
