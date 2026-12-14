@@ -292,11 +292,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     cwd ? { includes: [{ path: cwd, isDirectory: true }], excludes: [] } : emptyCompareSelection
   )
   const [targetSelection, setTargetSelection] = useState<CompareSelection>(emptyCompareSelection)
-  const [includeFiles, setIncludeFiles] = useState(false)
-  const [includeFolders, setIncludeFolders] = useState(true)
+  // 檔案、資料夾與同名資料夾比對是基本行為，固定開啟，不再提供開關
+  const includeFiles = true
+  const includeFolders = true
+  const sameFolderName = true
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
-  const [sameFolderName, setSameFolderName] = useState(true)
   /** 詳細比對（產生清單時就計算指紋＋SHA-256）vs 默認比對（只用名稱＋修改時間產生清單） */
   const [hashContent, setHashContent] = useState(false)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
@@ -324,7 +325,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [verifying, setVerifying] = useState(false)
   /** 來源／目標樹狀區高度，可拖曳分隔線調整 */
   const [treeHeight, setTreeHeight] = useState(240)
-  const splitterRef = useRef<{ startY: number; startHeight: number } | null>(null)
   const jobRef = useRef<string | null>(null)
   /** jobId 尚未回傳前就按下取消，取得 jobId 後必須立刻補送取消 */
   const pendingCancelRef = useRef(false)
@@ -534,19 +534,23 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   }
 
   const startSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
-    splitterRef.current = { startY: event.clientY, startHeight: treeHeight }
-    event.currentTarget.setPointerCapture(event.pointerId)
-  }
-
-  const moveSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!splitterRef.current) return
-    const delta = event.clientY - splitterRef.current.startY
-    const max = Math.max(160, window.innerHeight - 320)
-    setTreeHeight(Math.min(Math.max(splitterRef.current.startHeight + delta, 120), max))
-  }
-
-  const endSplit = () => {
-    splitterRef.current = null
+    event.preventDefault()
+    const startY = event.clientY
+    const startHeight = treeHeight
+    // 拖曳期間改由視窗接收事件，避免游標離開分隔線或重新渲染後中斷
+    const onMove = (moveEvent: PointerEvent) => {
+      const delta = moveEvent.clientY - startY
+      const max = Math.max(160, window.innerHeight - 320)
+      setTreeHeight(Math.min(Math.max(startHeight + delta, 120), max))
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
   }
 
   const runCompare = async (paths: string[], sides: Sides, reference: string | null) => {
@@ -707,9 +711,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           role="separator"
           aria-orientation="horizontal"
           onPointerDown={startSplit}
-          onPointerMove={moveSplit}
-          onPointerUp={endSplit}
-          onPointerCancel={endSplit}
         >
           <span />
         </div>
@@ -721,9 +722,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         ) : null}
         <div className="setup-label">{t('compareOptionsLabel')}</div>
         <div className="compare-options">
-          <label><input type="checkbox" checked={includeFiles} onChange={(event) => setIncludeFiles(event.target.checked)} />{t('compareFiles')}</label>
-          <label><input type="checkbox" checked={includeFolders} onChange={(event) => setIncludeFolders(event.target.checked)} />{t('compareFolders')}</label>
-          <label><input type="checkbox" checked={sameFolderName} disabled={!includeFolders} onChange={(event) => setSameFolderName(event.target.checked)} />{t('compareSameName')}</label>
           <span className="compare-mode">
             <label><input type="radio" name="compareMode" checked={!hashContent} onChange={() => setHashContent(false)} />{t('compareModeQuick')}</label>
             <label><input type="radio" name="compareMode" checked={hashContent} onChange={() => setHashContent(true)} />{t('compareModeFull')}</label>
@@ -745,7 +743,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           {status === 'running' ? (
             <button className="btn" onClick={requestCancel}>{t('compareCancel')}</button>
           ) : (
-            <button className="btn primary" disabled={scopePaths.length === 0 || (!includeFiles && !includeFolders)} onClick={() => void start()}>
+            <button className="btn primary" disabled={scopePaths.length === 0} onClick={() => void start()}>
               <Icon name="scan" className="sm" />{t('compareStart')}
             </button>
           )}

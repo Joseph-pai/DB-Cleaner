@@ -338,7 +338,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .compare-setup { margin: 0 22px 12px; border: 1px solid var(--line); border-radius: 9px; background: #f8f9fc; }
 .setup-label { padding: 9px 11px 0; color: #7b8596; font-size: 11px; font-weight: 700; letter-spacing: 0.3px; }
 .dual-tree { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 8px 9px; }
-.compare-splitter { height: 11px; margin: 0 9px 3px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; position: relative; z-index: 5; pointer-events: auto; }
+.compare-splitter { height: 14px; margin: 0 9px 3px; display: flex; align-items: center; justify-content: center; cursor: ns-resize; touch-action: none; position: relative; z-index: 5; pointer-events: auto; user-select: none; }
+.compare-splitter::before { content: ''; position: absolute; left: 0; right: 0; top: -6px; bottom: -6px; }
 .compare-splitter span { width: 46px; height: 3px; border-radius: 2px; background: #d7dde7; transition: background .15s; }
 .compare-splitter:hover span, .compare-splitter:active span { background: #9daec8; }
 .tree-pane { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
