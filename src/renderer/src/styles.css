@@ -381,6 +381,8 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .compare-group.invalid { border-color: #e69b9b; box-shadow: 0 0 0 1px #f3c1c1; }
 .compare-group-head { min-height: 48px; display: flex; align-items: center; gap: 8px; padding: 6px 11px; background: #fafbfc; }
 .compare-group-head .tree-toggle.expanded .icon { transform: rotate(90deg); }
+.verify-check { display: flex; align-items: center; gap: 4px; color: #59667a; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.verify-check input { accent-color: var(--blue); }
 .compare-group-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .compare-group-title span { color: var(--muted); font-size: 12px; }
 .compare-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

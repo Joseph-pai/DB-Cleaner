@@ -254,7 +254,10 @@ export interface CompareGroup {
   hash: string
   size: number
   nameDiffers: boolean
+  /** 結果清單中的可清理項目 */
   items: CompareItem[]
+  /** 僅供深度驗證的來源／受保護對照項目，不參與清理選擇 */
+  referenceItems?: CompareItem[]
 }
 
 /** 使用者勾選後要求深度驗證的群組 */

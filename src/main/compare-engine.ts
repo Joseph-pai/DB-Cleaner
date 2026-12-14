@@ -216,7 +216,9 @@ function addGroup(
   hash: string,
   items: CompareItem[],
   /** 群組原始份數（過濾後 items 可能變少，仍以原始份數判斷是否為重複群組） */
-  total = items.length
+  total = items.length,
+  /** 僅供驗證的來源／受保護對照項目 */
+  referenceItems: CompareItem[] = []
 ): void {
   if (items.length < 1 || total < 2) return
   const sorted = [...items].sort((a, b) => a.path.localeCompare(b.path))
@@ -226,7 +228,8 @@ function addGroup(
     hash,
     size: sorted[0].size,
     nameDiffers: new Set(sorted.map((item) => item.name)).size > 1,
-    items: sorted
+    items: sorted,
+    ...(referenceItems.length > 0 ? { referenceItems } : {})
   })
 }
 
@@ -532,37 +535,41 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           report(item.path)
         })
         for (const matches of fullGroups.values()) {
-          if (requireCrossSide && !hasBothSides(matches.map((match) => match.item))) continue
-          const shown = matches.filter(({ item }) => visibleItem(item))
+          const allItems = matches.map(({ item, hash }) => ({
+            ...item,
+            isDirectory: false,
+            members: [{ relativePath: item.name, size: item.size, hash, physicalId: item.physicalId }]
+          }))
+          if (requireCrossSide && !hasBothSides(allItems)) continue
+          const shown = allItems.filter((item) => visibleItem(item))
           if (shown.length === 0) continue
           addGroup(
             groups,
             'file',
             matches[0].hash,
-            shown.map(({ item, hash }) => ({
-              ...item,
-              isDirectory: false,
-              members: [{ relativePath: item.name, size: item.size, hash, physicalId: item.physicalId }]
-            })),
-            matches.length
+            shown,
+            matches.length,
+            allItems.filter((item) => !visibleItem(item))
           )
         }
       } else {
         // 默認模式：只以「名稱」產生清單，完全不讀取檔案內容
         for (const group of candidates) {
           if (requireCrossSide && !hasBothSides(group)) continue
-          const shown = group.filter((item) => visibleItem(item))
+          const allItems = group.map((item) => ({
+            ...item,
+            isDirectory: false,
+            members: [{ relativePath: item.name, size: item.size, hash: '', physicalId: item.physicalId }]
+          }))
+          const shown = allItems.filter((item) => visibleItem(item))
           if (shown.length === 0) continue
           addGroup(
             groups,
             'file',
             `name:${group[0].name.toLowerCase()}`,
-            shown.map((item) => ({
-              ...item,
-              isDirectory: false,
-              members: [{ relativePath: item.name, size: item.size, hash: '', physicalId: item.physicalId }]
-            })),
-            group.length
+            shown,
+            group.length,
+            allItems.filter((item) => !visibleItem(item))
           )
         }
       }
@@ -798,7 +805,14 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             item.ignoredItems = []
           }
         }
-        addGroup(groups, 'folder', matches.hash, shown, matches.items.length)
+        addGroup(
+          groups,
+          'folder',
+          matches.hash,
+          shown,
+          matches.items.length,
+          matches.items.filter((item) => !visibleItem(item))
+        )
       }
     }
 

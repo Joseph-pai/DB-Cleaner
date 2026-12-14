@@ -424,6 +424,36 @@ describe('compareRoots 名稱＋時間分組', () => {
 })
 
 describe('verifyCompareTargets 深度驗證', () => {
+  it('跨來源／目標各一份時保留來源對照路徑供驗證', async () => {
+    const source = join(root, 'source')
+    const target = join(root, 'target')
+    await mkdir(source)
+    await mkdir(target)
+    const sourceFile = join(source, 'backup.json')
+    const targetFile = join(target, 'backup.json')
+    await writeFile(sourceFile, '{"same":true}')
+    await writeFile(targetFile, '{"same":true}')
+
+    const result = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFolders: false,
+      hashContent: false
+    })
+
+    expect(result.groups).toHaveLength(1)
+    const group = result.groups[0]
+    expect(group.items.map((item) => item.path)).toEqual([targetFile])
+    expect(group.referenceItems?.map((item) => item.path)).toEqual([sourceFile])
+    const paths = [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
+    const verified = await verifyCompareTargets([{ id: group.id, kind: group.kind, paths }])
+    expect(verified[0].identical).toBe(true)
+
+    await writeFile(targetFile, '{"same":false}')
+    const changed = await verifyCompareTargets([{ id: group.id, kind: group.kind, paths }])
+    expect(changed[0].identical).toBe(false)
+  })
+
   it('內容相同回報一致，內容不同回報不一致', async () => {
     await mkdir(join(root, 'one'))
     await mkdir(join(root, 'two'))

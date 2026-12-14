@@ -133,8 +133,10 @@ function GroupCard({
   invalid,
   devices,
   verified,
+  verifyChecked,
   onKeep,
   onSelect,
+  onVerifyToggle,
   onExpand
 }: {
   group: CompareGroup
@@ -145,8 +147,10 @@ function GroupCard({
   invalid: boolean
   devices: DeviceInfo[]
   verified?: { identical: boolean; message?: string }
+  verifyChecked: boolean
   onKeep: (path: string | null) => void
   onSelect: (path: string) => void
+  onVerifyToggle: () => void
   onExpand: () => void
 }): ReactElement {
   const keepItem = group.items.find((item) => item.path === keep)
@@ -157,6 +161,10 @@ function GroupCard({
   return (
     <article className={`compare-group${invalid ? ' invalid' : ''}`}>
       <div className="compare-group-head">
+        <label className="verify-check" title={t('compareVerifyHint')}>
+          <input type="checkbox" checked={verifyChecked} onChange={onVerifyToggle} />
+          {t('compareVerifyGroup')}
+        </label>
         <button className={`tree-toggle${expanded ? ' expanded' : ''}`} onClick={onExpand} aria-label={t('compareExpandGroup')}>
           <Icon name="chevron" className="sm" />
         </button>
@@ -307,9 +315,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [notice, setNotice] = useState('')
   const [keeps, setKeeps] = useState<Record<string, string>>({})
   const [selected, setSelected] = useState<string[]>([])
+  const [verifySelected, setVerifySelected] = useState<string[]>([])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [allExpanded, setAllExpanded] = useState(false)
-  const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('folder')
+  const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
   const [groupSearch, setGroupSearch] = useState('')
   const [resultSort, setResultSort] = useState<CompareSort>('date-desc')
@@ -354,6 +363,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setProgress(null)
       setResultsOpen(true)
       setSelected([])
+      setVerifySelected([])
       setKeeps({})
       setExpanded({})
       setAllExpanded(false)
@@ -511,12 +521,16 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     pendingCancelRef.current = true
   }
 
-  /** 對已勾選的群組執行深度驗證（指紋＋SHA-256），結果標示在群組標題 */
+  /** 對結果列表中勾選的群組執行深度驗證，包含未列入清理清單的來源對照路徑 */
   const runVerify = async () => {
-    const selectedSet = new Set(selected)
+    const selectedSet = new Set(verifySelected)
     const targets = groups
-      .filter((group) => group.items.some((item) => selectedSet.has(item.path)))
-      .map((group) => ({ id: group.id, kind: group.kind, paths: group.items.map((item) => item.path) }))
+      .filter((group) => selectedSet.has(group.id))
+      .map((group) => ({
+        id: group.id,
+        kind: group.kind,
+        paths: [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
+      }))
     if (targets.length === 0) return
     setVerifying(true)
     try {
@@ -563,6 +577,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setResult(null)
     setResultsOpen(false)
     setSelected([])
+    setVerifySelected([])
     setKeeps({})
     setVerified({})
     setScanReference(reference)
@@ -750,16 +765,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           {result && !resultsOpen ? (
             <button className="btn" onClick={() => setResultsOpen(true)}>
               {t('compareViewResults')}
-            </button>
-          ) : null}
-          {result && groups.length > 0 ? (
-            <button
-              className="btn"
-              disabled={selected.length === 0 || verifying}
-              onClick={() => void runVerify()}
-              title={t('compareVerifyHint')}
-            >
-              {verifying ? t('compareVerifying') : t('compareVerifyAction')}
             </button>
           ) : null}
         </div>
@@ -982,6 +987,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             invalid={selected.length > 0 && validation.invalidGroups.includes(group.id)}
             devices={devices}
             verified={verified[group.id]}
+            verifyChecked={verifySelected.includes(group.id)}
+            onVerifyToggle={() => setVerifySelected((current) => current.includes(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id])}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
               setKeeps((current) => {
@@ -1013,6 +1020,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   {validation.valid ? t('compareKeepValid') : blockReason}
                 </span>
                 <span className="toolbar-spacer" />
+                <button
+                  className="btn"
+                  disabled={verifySelected.length === 0 || verifying}
+                  onClick={() => void runVerify()}
+                  title={t('compareVerifyHint')}
+                >
+                  {verifying ? t('compareVerifying') : `${t('compareVerifyAction')}（${verifySelected.length}）`}
+                </button>
                 <button className="btn" disabled={!validation.valid} onClick={() => openOperation('move')}><Icon name="move" className="sm" />{t('moveTo')}</button>
                 <button className="btn danger" disabled={!validation.valid} onClick={() => openOperation('delete')}><Icon name="trash" className="sm" />{t('compareDeleteSelected')}</button>
               </div>
@@ -1040,6 +1055,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             setResult(null)
             setResultsOpen(false)
             setSelected([])
+            setVerifySelected([])
             setKeeps({})
             setStatus('idle')
             void reloadDir()
