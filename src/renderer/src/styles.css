@@ -380,7 +380,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .compare-group-head .tree-toggle.expanded .icon { transform: rotate(90deg); }
 .compare-group-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; border: 0; background: transparent; text-align: left; cursor: pointer; }
 .compare-group-title span { color: var(--muted); font-size: 12px; }
+.compare-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compare-group-head > strong { font-size: 12px; color: #566175; }
+.compare-group-locations { display: flex; flex-direction: column; gap: 3px; padding: 6px 12px 7px; border-top: 1px dashed var(--line); background: #fff; }
+.compare-location { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; color: #8a94a6; }
+.compare-location-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-search { width: 200px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12px; color: var(--text, #2b3240); }
+.group-search:focus { outline: none; border-color: #7d94d4; }
 .compare-group-body { border-top: 1px solid var(--line); padding: 8px 12px 10px; }
 .keep-hint { padding: 2px 0 8px; color: var(--muted); font-size: 12px; }
 .compare-item { display: flex; align-items: center; gap: 9px; min-height: 52px; padding: 5px 7px; border-radius: 6px; }

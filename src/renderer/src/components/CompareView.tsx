@@ -53,6 +53,21 @@ const phaseKeys: Record<ComparePhase, TranslationKey> = {
   folders: 'comparePhaseFolders'
 }
 
+/** 取得父資料夾路徑（純字串處理，避免依賴 node:path） */
+function parentPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, '')
+  const index = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+  return index > 0 ? trimmed.slice(0, index) : trimmed
+}
+
+/** 所在位置壓縮顯示：過長時只保留結尾段落，開頭以 … 代替 */
+function compactLocation(path: string, maxSegments = 4): string {
+  const dir = parentPath(path)
+  const parts = dir.split(/[\\/]/).filter(Boolean)
+  if (parts.length <= maxSegments) return dir
+  return `…/${parts.slice(-maxSegments).join('/')}`
+}
+
 const typeFilters: { value: FileKind | 'all'; labelKey: TranslationKey }[] = [
   { value: 'all', labelKey: 'allTypes' },
   { value: 'image', labelKey: 'images' },
@@ -135,6 +150,8 @@ function GroupCard({
   const keepItem = group.items.find((item) => item.path === keep)
   const keepExternal = Boolean(keepItem && isExternalPath(devices, keepItem.path))
   const { t } = useI18n()
+  const displayNames = [...new Set(group.items.map((item) => item.name))]
+  const displayName = displayNames.join(' / ')
   return (
     <article className={`compare-group${invalid ? ' invalid' : ''}`}>
       <div className="compare-group-head">
@@ -143,8 +160,9 @@ function GroupCard({
         </button>
         <Icon name={group.kind === 'folder' ? 'folder' : 'file'} />
         <button className="compare-group-title" onClick={onExpand}>
-          <strong>{t('compareGroupTitle', { index: index + 1 })}</strong>
+          <strong className="compare-group-name" title={displayName}>{displayName}</strong>
           <span>
+            {t('compareGroupTitle', { index: index + 1 })}・
             {group.kind === 'folder' ? t('typeFolder') : t('typeFile')}・{t('compareIdentical')}・
             {t('compareCopies', { count: group.items.length })}
           </span>
@@ -152,6 +170,19 @@ function GroupCard({
         {group.nameDiffers ? <span className="badge amber">{t('compareNameDiffers')}</span> : null}
         <span className="badge gray">SHA {group.hash.slice(0, 8)}</span>
         <strong>{formatBytes(group.size)}</strong>
+      </div>
+      <div className="compare-group-locations">
+        {group.items.map((item) => (
+          <span className="compare-location" key={item.path} title={item.path}>
+            <span className={`badge ${item.side === 'source' ? 'blue' : 'green'}`}>
+              {item.side === 'source' ? t('compareSource') : t('compareTarget')}
+            </span>
+            <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
+              {isExternalPath(devices, item.path) ? t('external') : t('local')}
+            </span>
+            <span className="compare-location-path">{compactLocation(item.path)}</span>
+          </span>
+        ))}
       </div>
       {expanded ? (
         <div className="compare-group-body">
@@ -255,6 +286,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [allExpanded, setAllExpanded] = useState(false)
   const [groupKind, setGroupKind] = useState<'all' | 'file' | 'folder'>('all')
   const [typeFilter, setTypeFilter] = useState<string>('all')
+  const [groupSearch, setGroupSearch] = useState('')
   const [resultSort, setResultSort] = useState<CompareSort>('date-desc')
   const [addingType, setAddingType] = useState(false)
   const [draftType, setDraftType] = useState('')
@@ -353,6 +385,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const scopeTitle = result ? [...result.sourceRoots, ...result.targetRoots].join('\n') : ''
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
   const visibleGroups = useMemo(() => {
+    const keyword = groupSearch.trim().toLowerCase()
     const filtered = groups
       .map((group, index) => ({ group, index }))
       .filter(({ group }) => {
@@ -366,10 +399,13 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             : matchesKind(name, false, typeFilter as FileKind)
           if (!matched) return false
         }
+        if (keyword && !group.items.some((item) => item.name.toLowerCase().includes(keyword) || item.path.toLowerCase().includes(keyword))) {
+          return false
+        }
         return true
       })
     return sortCompareGroups(filtered, resultSort)
-  }, [groups, groupKind, typeFilter, scanReference, resultSort, result])
+  }, [groups, groupKind, typeFilter, groupSearch, scanReference, resultSort, result])
   const blockReason = selected.length === 0 ? t('compareBlockNoSelection') : validation.errors[0] ?? ''
 
   const addCustomType = async () => {
@@ -749,6 +785,14 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             </button>
           </div>
           <div className="filter-bar">
+            <input
+              className="group-search"
+              type="search"
+              placeholder={t('compareSearchPlaceholder')}
+              aria-label={t('compareSearchPlaceholder')}
+              value={groupSearch}
+              onChange={(event) => setGroupSearch(event.target.value)}
+            />
             <div className="view-switch">
               <button className={groupKind === 'all' ? 'active' : ''} onClick={() => setGroupKind('all')}>{t('compareGroupsAll')}</button>
               <button className={groupKind === 'file' ? 'active' : ''} onClick={() => setGroupKind('file')}>{t('compareOnlyFiles')}</button>
