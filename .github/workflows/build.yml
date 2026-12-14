@@ -43,6 +43,8 @@ jobs:
       contents: write
     strategy:
       fail-fast: false
+      # 兩個平台依序發佈，避免同時嘗試建立同一個 Release 造成 422
+      max-parallel: 1
       matrix:
         os:
           - macos-latest
