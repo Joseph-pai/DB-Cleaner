@@ -472,11 +472,10 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             (item.size === reference.size && item.name.toLowerCase() === referenceName)
         )
       }
-      // 第一層：只以「名稱＋修改時間（秒）」分組，不讀取內容也不比較大小
+      // 第一層：只以「名稱」分組，不讀取內容、也不比較大小與修改時間
       const nameGroups = new Map<string, Candidate[]>()
       for (const item of pool) {
-        const second = Math.floor(item.mtime / 1000)
-        const key = `${item.name.toLowerCase()}\0${second}`
+        const key = item.name.toLowerCase()
         const group = nameGroups.get(key) ?? []
         group.push(item)
         nameGroups.set(key, group)
@@ -489,15 +488,13 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       total = hashContent ? candidates.reduce((sum, group) => sum + group.length, 0) : 0
       report('', true)
       const quickGroups = new Map<string, Candidate[]>()
-      // 默認模式不讀取內容，直接以「名稱＋時間」的分組結果產生清單
+      // 默認模式不讀取內容，直接以名稱分組結果產生清單
       if (hashContent) {
         await mapLimit(candidates.flat(), concurrency, async (item) => {
           checkCancel()
           try {
             const quick = await ensureQuick(item)
-            /** mtime 降至秒級比對，避免複製檔案時系統產生的毫秒差異造成不必要的分組 */
-            const mtimeSec = Math.floor(item.mtime / 1000)
-            const key = `${item.name.toLowerCase()}\0${mtimeSec}\0${quick}`
+            const key = `${item.name.toLowerCase()}\0${quick}`
             const matches = quickGroups.get(key) ?? []
             matches.push(item)
             quickGroups.set(key, matches)
@@ -551,16 +548,15 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           )
         }
       } else {
-        // 默認模式：只以「名稱＋修改時間（秒）」產生清單，完全不讀取檔案內容
+        // 默認模式：只以「名稱」產生清單，完全不讀取檔案內容
         for (const group of candidates) {
           if (requireCrossSide && !hasBothSides(group)) continue
           const shown = group.filter((item) => visibleItem(item))
           if (shown.length === 0) continue
-          const second = Math.floor(group[0].mtime / 1000)
           addGroup(
             groups,
             'file',
-            `name:${group[0].name.toLowerCase()}:${second}`,
+            `name:${group[0].name.toLowerCase()}`,
             shown.map((item) => ({
               ...item,
               isDirectory: false,
@@ -622,8 +618,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
           key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
         } else {
-          // 默認模式：資料夾只以「名稱＋修改時間（秒）」分組，不讀取成員內容
-          key = `${sameFolderName ? folder.name : ''}\0${Math.floor(folder.mtime / 1000)}`
+          // 默認模式：資料夾只以「名稱」分組，不讀取成員內容也不比較修改時間
+          key = folder.name
         }
         const entries = structural.get(key) ?? []
         entries.push({ folder, members })
@@ -702,7 +698,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
               physicalId: member.physicalId
             }))
             const size = plain.reduce((sum, member) => sum + member.size, 0)
-            const key = `name:${sameFolderName ? folder.name.toLowerCase() : ''}:${Math.floor(folder.mtime / 1000)}`
+            const key = `name:${folder.name.toLowerCase()}`
             const matches = folderGroups.get(key) ?? { hash: key, items: [] }
             matches.items.push({ ...folder, size, isDirectory: true, members: plain })
             folderGroups.set(key, matches)
