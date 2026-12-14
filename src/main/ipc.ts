@@ -5,6 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type {
   CompareRequest,
+  CompareVerifyTarget,
   CopyRequest,
   DeleteRequest,
   FileEntry,
@@ -46,7 +47,7 @@ import { buildHistoryCsv, restorableEntry } from '../shared/history'
 import { restoreConflictAction } from '../shared/restore'
 import { isPathWithin, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
-import { cancelAllCompares, cancelCompare, startCompare } from './compare-manager'
+import { cancelAllCompares, cancelCompare, startCompare, verifyCompareTargets } from './compare-manager'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { searchByName } from './search-engine'
 import { registerMediaIpc } from './media'
@@ -625,6 +626,21 @@ export function registerIpc(): void {
   ipcMain.handle('compare:cancel', (_event, jobId: unknown) => {
     if (typeof jobId !== 'string') return false
     return cancelCompare(jobId)
+  })
+
+  ipcMain.handle('compare:verify', async (_event, targets: unknown) => {
+    if (!Array.isArray(targets)) return []
+    const list: CompareVerifyTarget[] = []
+    for (const item of targets) {
+      if (!item || typeof item !== 'object') continue
+      const target = item as { id?: unknown; kind?: unknown; paths?: unknown }
+      if (typeof target.id !== 'string' || !Array.isArray(target.paths)) continue
+      const paths = target.paths.filter((path): path is string => typeof path === 'string')
+      if (paths.length < 2) continue
+      for (const path of paths) await ensureAuthorized(path)
+      list.push({ id: target.id, kind: target.kind === 'folder' ? 'folder' : 'file', paths })
+    }
+    return verifyCompareTargets(list, { concurrency: 4 })
   })
 
   ipcMain.handle('scan:start', async (event, request: ScanRequest) => {

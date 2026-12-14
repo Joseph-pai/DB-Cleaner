@@ -22,6 +22,9 @@ const CANCEL_TIMEOUT_MS = 1500
 
 const jobs = new Map<string, CompareJob>()
 
+/** 深度驗證在主要行程執行，僅在使用者按下驗證時觸發 */
+export { verifyCompareTargets } from './compare-engine'
+
 function sendTo(sender: WebContents, channel: string, payload: unknown): void {
   if (!sender.isDestroyed()) sender.send(channel, payload)
 }

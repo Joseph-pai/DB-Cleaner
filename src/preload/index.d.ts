@@ -6,6 +6,8 @@ import type {
   CompareProgress,
   CompareRequest,
   CompareResult,
+  CompareVerifyGroupResult,
+  CompareVerifyTarget,
   CopyRequest,
   DeleteRequest,
   DeviceInfo,
@@ -58,6 +60,7 @@ export interface DbCleanerApi {
   onScanError: (callback: (payload: ScanErrorPayload) => void) => () => void
   startCompare: (request: CompareRequest) => Promise<string>
   cancelCompare: (jobId: string) => Promise<boolean>
+  verifyCompare: (targets: CompareVerifyTarget[]) => Promise<CompareVerifyGroupResult[]>
   onCompareProgress: (callback: (progress: CompareProgress) => void) => () => void
   onCompareDone: (callback: (result: CompareResult) => void) => () => void
   onCompareCancelled: (callback: (jobId: string) => void) => () => void

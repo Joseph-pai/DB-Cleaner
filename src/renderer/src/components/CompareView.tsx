@@ -132,6 +132,7 @@ function GroupCard({
   expanded,
   invalid,
   devices,
+  verified,
   onKeep,
   onSelect,
   onExpand
@@ -143,6 +144,7 @@ function GroupCard({
   expanded: boolean
   invalid: boolean
   devices: DeviceInfo[]
+  verified?: { identical: boolean; message?: string }
   onKeep: (path: string | null) => void
   onSelect: (path: string) => void
   onExpand: () => void
@@ -163,12 +165,19 @@ function GroupCard({
           <strong className="compare-group-name" title={displayName}>{displayName}</strong>
           <span>
             {t('compareGroupTitle', { index: index + 1 })}・
-            {group.kind === 'folder' ? t('typeFolder') : t('typeFile')}・{t('compareIdentical')}・
+            {group.kind === 'folder' ? t('typeFolder') : t('typeFile')}・
+            {verified ? (verified.identical ? t('compareVerifiedSame') : t('compareVerifiedDifferent')) : t('compareSameNameTime')}・
             {t('compareCopies', { count: group.items.length })}
           </span>
         </button>
         {group.nameDiffers ? <span className="badge amber">{t('compareNameDiffers')}</span> : null}
-        <span className="badge gray">SHA {group.hash.slice(0, 8)}</span>
+        {verified ? (
+          <span className={`badge ${verified.identical ? 'green' : 'red'}`} title={verified.message}>
+            {verified.identical ? t('compareVerifyPass') : t('compareVerifyFail')}
+          </span>
+        ) : (
+          <span className="badge gray">{t('compareUnverified')}</span>
+        )}
         <strong>{formatBytes(group.size)}</strong>
       </div>
       <div className="compare-group-locations">
@@ -288,8 +297,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
   const [sameFolderName, setSameFolderName] = useState(true)
-  /** 詳細比對（含 SHA-256）vs 默認比對（僅 64KB 指紋 + 名稱 + 修改日期 + 大小） */
-  const [hashContent, setHashContent] = useState(true)
+  /** 詳細比對（產生清單時就計算指紋＋SHA-256）vs 默認比對（只用名稱＋修改時間產生清單） */
+  const [hashContent, setHashContent] = useState(false)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
   const [progress, setProgress] = useState<CompareProgress | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
@@ -310,6 +319,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [extraDialog, setExtraDialog] = useState<CompareItem[] | null>(null)
   const [resultsOpen, setResultsOpen] = useState(false)
+  /** 使用者按下驗證後才產生的深度比對結果 */
+  const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
+  const [verifying, setVerifying] = useState(false)
   /** 來源／目標樹狀區高度，可拖曳分隔線調整 */
   const [treeHeight, setTreeHeight] = useState(240)
   const splitterRef = useRef<{ startY: number; startHeight: number } | null>(null)
@@ -345,6 +357,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setKeeps({})
       setExpanded({})
       setAllExpanded(false)
+      setVerified({})
       const offline = payload.skipped.filter((item) => item.reason === 'offline').length
       if (offline > 0) {
         setNotice(tRef.current('compareOfflineNotice', { count: offline }))
@@ -498,6 +511,28 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     pendingCancelRef.current = true
   }
 
+  /** 對已勾選的群組執行深度驗證（指紋＋SHA-256），結果標示在群組標題 */
+  const runVerify = async () => {
+    const selectedSet = new Set(selected)
+    const targets = groups
+      .filter((group) => group.items.some((item) => selectedSet.has(item.path)))
+      .map((group) => ({ id: group.id, kind: group.kind, paths: group.items.map((item) => item.path) }))
+    if (targets.length === 0) return
+    setVerifying(true)
+    try {
+      const results = await window.api.verifyCompare(targets)
+      setVerified((current) => {
+        const next = { ...current }
+        for (const result of results) next[result.id] = { identical: result.identical, message: result.message }
+        return next
+      })
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setVerifying(false)
+    }
+  }
+
   const startSplit = (event: ReactPointerEvent<HTMLDivElement>) => {
     splitterRef.current = { startY: event.clientY, startHeight: treeHeight }
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -525,6 +560,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setResultsOpen(false)
     setSelected([])
     setKeeps({})
+    setVerified({})
     setScanReference(reference)
     setStatus('running')
     pendingCancelRef.current = false
@@ -716,6 +752,16 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           {result && !resultsOpen ? (
             <button className="btn" onClick={() => setResultsOpen(true)}>
               {t('compareViewResults')}
+            </button>
+          ) : null}
+          {result && groups.length > 0 ? (
+            <button
+              className="btn"
+              disabled={selected.length === 0 || verifying}
+              onClick={() => void runVerify()}
+              title={t('compareVerifyHint')}
+            >
+              {verifying ? t('compareVerifying') : t('compareVerifyAction')}
             </button>
           ) : null}
         </div>
@@ -937,6 +983,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             expanded={expanded[group.id] ?? false}
             invalid={selected.length > 0 && validation.invalidGroups.includes(group.id)}
             devices={devices}
+            verified={verified[group.id]}
             onExpand={() => setExpanded((current) => ({ ...current, [group.id]: !current[group.id] }))}
             onKeep={(path) => {
               setKeeps((current) => {

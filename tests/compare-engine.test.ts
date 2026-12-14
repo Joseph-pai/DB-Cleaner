@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { link, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CompareCancelledError, ReadTimeoutError, compareRoots, hashFile } from '../src/main/compare-engine'
+import { CompareCancelledError, ReadTimeoutError, compareRoots, hashFile, verifyCompareTargets } from '../src/main/compare-engine'
 
 let root = ''
 
@@ -63,7 +63,7 @@ describe('compareRoots 檔案比對', () => {
     expect(result.groups[0].items).toHaveLength(2)
   })
 
-  it('嚴格模式額外要求名稱、大小與 mtime 相同', async () => {
+  it('不同檔名的同內容檔案不列入重複', async () => {
     await mkdir(join(root, 'one'))
     await mkdir(join(root, 'two'))
     const first = join(root, 'one', 'same.txt')
@@ -383,5 +383,76 @@ describe('hashFile 讀取逾時', () => {
     } finally {
       writer.destroy()
     }
+  })
+})
+
+describe('compareRoots 名稱＋時間分組', () => {
+  it('毫秒精度不同（跨檔案系統）仍視為同一時間', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    const first = join(root, 'one', 'backup.json')
+    const second = join(root, 'two', 'backup.json')
+    await writeFile(first, 'same-content')
+    await writeFile(second, 'same-content')
+    const base = 1797224446
+    await utimes(first, base + 0.704, base + 0.704)
+    await utimes(second, base + 0, base + 0)
+
+    const result = await compareRoots([root], { includeFiles: true, includeFolders: false, hashContent: false })
+
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].items).toHaveLength(2)
+  })
+
+  it('同名同時間但大小不同：默認模式列出，詳細模式排除', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    const first = join(root, 'one', 'note.txt')
+    const second = join(root, 'two', 'note.txt')
+    await writeFile(first, 'short')
+    await writeFile(second, 'a-much-longer-content')
+    const date = new Date('2024-03-01T00:00:00Z')
+    await utimes(first, date, date)
+    await utimes(second, date, date)
+
+    const quick = await compareRoots([root], { includeFiles: true, includeFolders: false, hashContent: false })
+    expect(quick.groups).toHaveLength(1)
+
+    const full = await compareRoots([root], { includeFiles: true, includeFolders: false, hashContent: true })
+    expect(full.groups).toHaveLength(0)
+  })
+})
+
+describe('verifyCompareTargets 深度驗證', () => {
+  it('內容相同回報一致，內容不同回報不一致', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    const sameA = join(root, 'one', 'same.txt')
+    const sameB = join(root, 'two', 'same.txt')
+    await writeFile(sameA, 'identical')
+    await writeFile(sameB, 'identical')
+    const diff = join(root, 'two', 'diff.txt')
+    await writeFile(diff, 'different-content')
+
+    const results = await verifyCompareTargets([
+      { id: 'g1', kind: 'file', paths: [sameA, sameB] },
+      { id: 'g2', kind: 'file', paths: [sameA, diff] }
+    ])
+
+    expect(results.find((item) => item.id === 'g1')?.identical).toBe(true)
+    expect(results.find((item) => item.id === 'g2')?.identical).toBe(false)
+  })
+
+  it('資料夾以整棵內容判定是否相同', async () => {
+    await mkdir(join(root, 'a'))
+    await mkdir(join(root, 'b'))
+    await writeFile(join(root, 'a', 'x.txt'), 'same')
+    await writeFile(join(root, 'b', 'x.txt'), 'same')
+    const results = await verifyCompareTargets([{ id: 'f1', kind: 'folder', paths: [join(root, 'a'), join(root, 'b')] }])
+    expect(results[0].identical).toBe(true)
+
+    await writeFile(join(root, 'b', 'extra.txt'), 'extra')
+    const changed = await verifyCompareTargets([{ id: 'f2', kind: 'folder', paths: [join(root, 'a'), join(root, 'b')] }])
+    expect(changed[0].identical).toBe(false)
   })
 })

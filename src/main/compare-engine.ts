@@ -9,6 +9,8 @@ import type {
   ComparePhase,
   CompareRequest,
   CompareResult,
+  CompareVerifyGroupResult,
+  CompareVerifyTarget,
   IgnoredEntry,
   SkipReason,
   SkippedItem
@@ -470,39 +472,43 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             (item.size === reference.size && item.name.toLowerCase() === referenceName)
         )
       }
-      const sizeGroups = new Map<string, Candidate[]>()
+      // 第一層：只以「名稱＋修改時間（秒）」分組，不讀取內容也不比較大小
+      const nameGroups = new Map<string, Candidate[]>()
       for (const item of pool) {
-        const second = Math.round(item.mtime / 1000)
-        const key = `${item.name.toLowerCase()}\0${item.size}\0${second}`
-        const group = sizeGroups.get(key) ?? []
+        const second = Math.floor(item.mtime / 1000)
+        const key = `${item.name.toLowerCase()}\0${second}`
+        const group = nameGroups.get(key) ?? []
         group.push(item)
-        sizeGroups.set(key, group)
+        nameGroups.set(key, group)
       }
-      const candidates = [...sizeGroups.values()].filter(
+      const candidates = [...nameGroups.values()].filter(
         (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
       )
       phase = 'quick'
       processed = 0
-      total = candidates.reduce((sum, group) => sum + group.length, 0)
+      total = hashContent ? candidates.reduce((sum, group) => sum + group.length, 0) : 0
       report('', true)
       const quickGroups = new Map<string, Candidate[]>()
-      await mapLimit(candidates.flat(), concurrency, async (item) => {
-        checkCancel()
-        try {
-          const quick = await ensureQuick(item)
-          /** mtime 降至秒級比對，避免複製檔案時系統產生的毫秒差異造成不必要的分組 */
-          const mtimeSec = Math.floor(item.mtime / 1000)
-          const key = `${item.size}\0${item.name}\0${mtimeSec}\0${quick}`
-          const matches = quickGroups.get(key) ?? []
-          matches.push(item)
-          quickGroups.set(key, matches)
-        } catch (error) {
-          if (error instanceof CompareCancelledError) throw error
-          skip(item.path, error)
-        }
-        processed += 1
-        report(item.path)
-      })
+      // 默認模式不讀取內容，直接以「名稱＋時間」的分組結果產生清單
+      if (hashContent) {
+        await mapLimit(candidates.flat(), concurrency, async (item) => {
+          checkCancel()
+          try {
+            const quick = await ensureQuick(item)
+            /** mtime 降至秒級比對，避免複製檔案時系統產生的毫秒差異造成不必要的分組 */
+            const mtimeSec = Math.floor(item.mtime / 1000)
+            const key = `${item.name.toLowerCase()}\0${mtimeSec}\0${quick}`
+            const matches = quickGroups.get(key) ?? []
+            matches.push(item)
+            quickGroups.set(key, matches)
+          } catch (error) {
+            if (error instanceof CompareCancelledError) throw error
+            skip(item.path, error)
+          }
+          processed += 1
+          report(item.path)
+        })
+      }
 
       const fullCandidates = [...quickGroups.values()].filter(
         (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
@@ -545,21 +551,22 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           )
         }
       } else {
-        // 快速模式：直接用 64KB 指紋 + 大小 + 名稱 + 修改日期 的分組結果當最終結果
-        for (const candidates of fullCandidates) {
-          if (requireCrossSide && !hasBothSides(candidates)) continue
-          const shown = candidates.filter((item) => visibleItem(item))
+        // 默認模式：只以「名稱＋修改時間（秒）」產生清單，完全不讀取檔案內容
+        for (const group of candidates) {
+          if (requireCrossSide && !hasBothSides(group)) continue
+          const shown = group.filter((item) => visibleItem(item))
           if (shown.length === 0) continue
+          const second = Math.floor(group[0].mtime / 1000)
           addGroup(
             groups,
             'file',
-            `quick:${candidates[0].size}\0${candidates[0].name}\0${Math.floor(candidates[0].mtime / 1000)}`,
+            `name:${group[0].name.toLowerCase()}:${second}`,
             shown.map((item) => ({
               ...item,
               isDirectory: false,
               members: [{ relativePath: item.name, size: item.size, hash: '', physicalId: item.physicalId }]
             })),
-            candidates.length
+            group.length
           )
         }
       }
@@ -609,9 +616,15 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           report(folder.path)
           continue
         }
-        const signature = createHash('sha256')
-        for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
-        const key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
+        let key: string
+        if (hashContent) {
+          const signature = createHash('sha256')
+          for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
+          key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
+        } else {
+          // 默認模式：資料夾只以「名稱＋修改時間（秒）」分組，不讀取成員內容
+          key = `${sameFolderName ? folder.name : ''}\0${Math.floor(folder.mtime / 1000)}`
+        }
         const entries = structural.get(key) ?? []
         entries.push({ folder, members })
         structural.set(key, entries)
@@ -619,14 +632,15 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         report(folder.path)
       }
 
-      // 第二層：只對結構相同的資料夾群組計算完整內容雜湊
+      // 第二層：詳細模式才對結構相同的資料夾群組計算完整內容雜湊
       const candidates = [...structural.values()].filter(
         (entries) =>
           entries.length > 1 && (!requireCrossSide || hasBothSides(entries.map((entry) => entry.folder)))
       )
+
       // 同一實體檔案可能同時屬於多個資料夾，先去重再計算，並以檔案為單位回報進度
       const uniqueMembers = new Map<string, Candidate>()
-      for (const entries of candidates) {
+      for (const entries of hashContent ? candidates : []) {
         for (const { members } of entries) {
           for (const member of members) {
             if (!uniqueMembers.has(member.physicalId)) uniqueMembers.set(member.physicalId, member)
@@ -653,7 +667,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       report('', true)
 
       const folderGroups = new Map<string, { hash: string; items: CompareItem[] }>()
-      for (const entries of candidates) {
+      for (const entries of hashContent ? candidates : []) {
         for (const { folder, members } of entries) {
           checkCancel()
           // 有成員讀取失敗的資料夾不納入比對，避免誤判為重複
@@ -673,6 +687,26 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           const matches = folderGroups.get(key) ?? { hash: fingerprint, items: [] }
           matches.items.push({ ...folder, size, isDirectory: true, members: hashed })
           folderGroups.set(key, matches)
+        }
+      }
+      if (!hashContent) {
+        // 默認模式：直接以「名稱＋修改時間（秒）」分組，不讀取成員內容
+        for (const entries of candidates) {
+          for (const { folder, members } of entries) {
+            checkCancel()
+            const prefix = folder.path.endsWith(sep) ? folder.path : folder.path + sep
+            const plain: CompareMember[] = members.map((member) => ({
+              relativePath: member.path.slice(prefix.length),
+              size: member.size,
+              hash: '',
+              physicalId: member.physicalId
+            }))
+            const size = plain.reduce((sum, member) => sum + member.size, 0)
+            const key = `name:${sameFolderName ? folder.name.toLowerCase() : ''}:${Math.floor(folder.mtime / 1000)}`
+            const matches = folderGroups.get(key) ?? { hash: key, items: [] }
+            matches.items.push({ ...folder, size, isDirectory: true, members: plain })
+            folderGroups.set(key, matches)
+          }
         }
       }
       const measureIgnored = async (
@@ -790,4 +824,54 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   } finally {
     await saveCache(options.cachePath, cache)
   }
+}
+
+/** 遞迴計算資料夾的內容指紋（相對路徑＋大小＋檔案雜湊，排序後再雜湊） */
+async function folderDigest(directory: string, shouldCancel?: () => boolean): Promise<string> {
+  const entries: string[] = []
+  const walk = async (current: string, prefix: string): Promise<void> => {
+    if (shouldCancel?.()) throw new CompareCancelledError()
+    const dirents = await readdir(current, { withFileTypes: true })
+    for (const dirent of dirents) {
+      if (dirent.isSymbolicLink()) continue
+      const child = join(current, dirent.name)
+      const relative = prefix ? `${prefix}/${dirent.name}` : dirent.name
+      if (dirent.isDirectory()) {
+        await walk(child, relative)
+        continue
+      }
+      if (!dirent.isFile()) continue
+      const info = await stat(child).catch(() => null)
+      if (!info) continue
+      entries.push(`${relative}\0${info.size}\0${await hashFile(child, shouldCancel)}`)
+    }
+  }
+  await walk(directory, '')
+  entries.sort()
+  const hash = createHash('sha256')
+  for (const entry of entries) hash.update(`${entry}\n`)
+  return hash.digest('hex')
+}
+
+/** 使用者勾選後才執行的深度驗證：指紋＋完整 SHA-256，判斷同一群組是否真的完全相同 */
+export async function verifyCompareTargets(
+  targets: readonly CompareVerifyTarget[],
+  options: { shouldCancel?: () => boolean; concurrency?: number } = {}
+): Promise<CompareVerifyGroupResult[]> {
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? DEFAULT_CONCURRENCY, 8))
+  return mapLimit(targets, concurrency, async (target) => {
+    try {
+      const digests: string[] = []
+      for (const path of target.paths) {
+        digests.push(
+          target.kind === 'folder' ? await folderDigest(path, options.shouldCancel) : await hashFile(path, options.shouldCancel)
+        )
+      }
+      const identical = digests.length > 1 && digests.every((value) => value === digests[0])
+      return { id: target.id, identical }
+    } catch (error) {
+      if (error instanceof CompareCancelledError) throw error
+      return { id: target.id, identical: false, message: (error as Error).message }
+    }
+  })
 }

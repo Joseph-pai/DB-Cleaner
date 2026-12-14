@@ -257,6 +257,21 @@ export interface CompareGroup {
   items: CompareItem[]
 }
 
+/** 使用者勾選後要求深度驗證的群組 */
+export interface CompareVerifyTarget {
+  id: string
+  kind: 'file' | 'folder'
+  paths: string[]
+}
+
+export interface CompareVerifyGroupResult {
+  id: string
+  /** 所有項目內容完全相同 */
+  identical: boolean
+  /** 驗證失敗或內容不同時的說明 */
+  message?: string
+}
+
 export interface CompareProgress {
   jobId: string
   phase: ComparePhase

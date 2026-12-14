@@ -7,6 +7,8 @@ import type {
   CompareProgress,
   CompareRequest,
   CompareResult,
+  CompareVerifyGroupResult,
+  CompareVerifyTarget,
   CopyRequest,
   DeleteRequest,
   DeviceInfo,
@@ -83,6 +85,8 @@ const api = {
   onScanError: (callback: (payload: ScanErrorPayload) => void) => subscribe('scan:error', callback),
   startCompare: (request: CompareRequest) => ipcRenderer.invoke('compare:start', request) as Promise<string>,
   cancelCompare: (jobId: string) => ipcRenderer.invoke('compare:cancel', jobId) as Promise<boolean>,
+  verifyCompare: (targets: CompareVerifyTarget[]) =>
+    ipcRenderer.invoke('compare:verify', targets) as Promise<CompareVerifyGroupResult[]>,
   onCompareProgress: (callback: (progress: CompareProgress) => void) => subscribe('compare:progress', callback),
   onCompareDone: (callback: (result: CompareResult) => void) => subscribe('compare:done', callback),
   onCompareCancelled: (callback: (jobId: string) => void) => subscribe('compare:cancelled', callback),
