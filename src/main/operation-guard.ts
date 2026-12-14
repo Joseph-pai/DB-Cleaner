@@ -31,7 +31,7 @@ export async function verifyOperationGuard(guard: OperationGuard | undefined, ta
       }
       if (item.size !== null && info.size !== item.size) problems.push(`檔案大小已變更：${item.path}`)
       if (Math.abs(info.mtimeMs - item.mtime) > 1) problems.push(`修改時間已變更：${item.path}`)
-      if (item.hash) {
+      if (item.hash && /^[0-9a-f]{64}$/.test(item.hash)) {
         const hash = await hashFile(item.path)
         if (hash !== item.hash) problems.push(`檔案內容已變更：${item.path}`)
       }

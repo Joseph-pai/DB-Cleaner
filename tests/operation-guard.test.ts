@@ -38,6 +38,24 @@ describe('verifyOperationGuard', () => {
     await expect(verifyOperationGuard(guard, [duplicate])).resolves.toBeUndefined()
   })
 
+  it('未提供內容雜湊時仍允許清理', async () => {
+    const duplicate = join(root, 'copy.txt')
+    await writeFile(duplicate, 'same')
+    const item = await describeItem(duplicate)
+    item.hash = undefined
+
+    await expect(verifyOperationGuard({ items: [item], keeps: [] }, [duplicate])).resolves.toBeUndefined()
+  })
+
+  it('名稱分組鍵不會被誤作 SHA-256', async () => {
+    const duplicate = join(root, 'copy.txt')
+    await writeFile(duplicate, 'same')
+    const item = await describeItem(duplicate)
+    item.hash = 'name:copy.txt'
+
+    await expect(verifyOperationGuard({ items: [item], keeps: [] }, [duplicate])).resolves.toBeUndefined()
+  })
+
   it('主要保留位於清理範圍內時阻擋', async () => {
     const folder = join(root, 'folder')
     await mkdir(folder)

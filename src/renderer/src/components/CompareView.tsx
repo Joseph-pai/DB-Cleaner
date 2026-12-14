@@ -99,7 +99,8 @@ function toGuardItem(group: CompareGroup, item: CompareItem): OperationGuardItem
     isDirectory: item.isDirectory,
     size: item.isDirectory ? null : group.size,
     mtime: item.mtime,
-    hash: group.kind === 'file' ? group.hash : undefined
+    // 默認比對的 name: 只是分組鍵；只有真正的 SHA-256 才供清理前複核
+    hash: group.kind === 'file' && /^[0-9a-f]{64}$/.test(group.hash) ? group.hash : undefined
   }
 }
 
