@@ -60,11 +60,32 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
-      - name: Build and publish installers
+      - name: Prepare GitHub release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "DB-Cleaner ${TAG#v}" --notes "DB-Cleaner ${TAG#v}"
+      - name: Build installers
+        env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run dist:release
+        run: npm run build && npx electron-builder --publish never
+      - name: Upload to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          shopt -s nullglob
+          FILES=(release/*.dmg release/*.exe)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "找不到安裝檔" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --clobber
       - name: Upload installers
         uses: actions/upload-artifact@v4
         with:
