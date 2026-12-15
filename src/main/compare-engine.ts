@@ -242,12 +242,17 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const targetRoots = removeNestedPaths(requestedTargets)
   const sourceSet = new Set(sourceRoots)
   const targetSet = new Set(targetRoots)
-  // 同一路徑同時出現在兩側時只走一次，並以來源側為準
-  const rootSides = new Map<string, 'source' | 'target'>()
-  for (const root of sourceRoots) rootSides.set(root, 'source')
-  for (const root of targetRoots) {
-    if (!rootSides.has(root)) rootSides.set(root, 'target')
+  // 同一路徑可同時屬於兩側，各自獨立掃描
+  const rootSides = new Map<string, Set<'source' | 'target'>>()
+  const ensureSideSet = (path: string): Set<'source' | 'target'> => {
+    const existing = rootSides.get(path)
+    if (existing) return existing
+    const created = new Set<'source' | 'target'>()
+    rootSides.set(path, created)
+    return created
   }
+  for (const root of sourceRoots) ensureSideSet(root).add('source')
+  for (const root of targetRoots) ensureSideSet(root).add('target')
   const roots = [...rootSides.keys()]
   const collectExcluded = (list: string[], kept: Set<string>): string[] => {
     const seen = new Set<string>()
@@ -295,7 +300,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const fileRoots: Candidate[] = []
   const folders: FolderCandidate[] = []
   const dirtyDirs: string[] = []
-  const seen = new Set<string>()
+  const seenBySide: Record<'source' | 'target', Set<string>> = { source: new Set(), target: new Set() }
   let cacheHits = 0
   let lastReport = 0
   let phase: ComparePhase = 'scan'
@@ -322,8 +327,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     const info = await stat(path)
     if (directory ? !info.isDirectory() : !info.isFile() || info.size === 0) return null
     const id = physicalId(info, path)
-    const duplicate = seen.has(id)
-    if (!duplicate) seen.add(id)
+    const duplicate = seenBySide[side].has(id)
+    if (!duplicate) seenBySide[side].add(id)
     const protectedRoot = protectedPath(path)
     if (protectedRoot) {
       protectedHits.add(protectedRoot)
@@ -386,11 +391,12 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   }
 
   try {
-    /** 對方側的根路徑：走訪時不進入，交給對方側以自己的側別掃描 */
-    const foreignRoots = (root: string, side: 'source' | 'target'): Set<string> => {
+    /** 同側的其他獨立根路徑：走訪時不進入，交給它們以自己的 side 掃描；
+     *  對方側的根路徑則允許進入，讓兩側都各自產生自己的 side candidate */
+    const foreignRootsForSide = (root: string, side: 'source' | 'target'): Set<string> => {
       const set = new Set<string>()
-      for (const [path, pathSide] of rootSides) {
-        if (path !== root && pathSide !== side) set.add(path)
+      for (const [path, sides] of rootSides) {
+        if (path !== root && sides.has(side)) set.add(path)
       }
       return set
     }
@@ -449,25 +455,27 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     for (const root of roots) {
       checkCancel()
       if (excludedByUser(root)) continue
-      const side = rootSides.get(root) ?? 'source'
-      try {
-        const info = await stat(root)
-        if (info.isDirectory()) {
-          const item = await candidate(root, true, side)
-          if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
-          await walk(root, 0, side, foreignRoots(root, side))
-        } else if (info.isFile()) {
-          const item = await candidate(root, false, side)
-          if (item) {
-            fileRoots.push(item)
-            if (!item.duplicate) files.push(item)
-            if (includeFolders) folderPool.push(item)
+      const sides = rootSides.get(root) ?? new Set<'source'>(['source'])
+      for (const side of sides) {
+        try {
+          const info = await stat(root)
+          if (info.isDirectory()) {
+            const item = await candidate(root, true, side)
+            if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
+            await walk(root, 0, side, foreignRootsForSide(root, side))
+          } else if (info.isFile()) {
+            const item = await candidate(root, false, side)
+            if (item) {
+              fileRoots.push(item)
+              if (!item.duplicate) files.push(item)
+              if (includeFolders) folderPool.push(item)
+            }
           }
+        } catch (error) {
+          skip(root, error)
         }
-      } catch (error) {
-        skip(root, error)
+        report(root, true)
       }
-      report(root, true)
     }
 
     const groups: CompareGroup[] = []

@@ -302,10 +302,13 @@ describe('compareRoots 來源與目標', () => {
     })
 
     expect(result.excludedSources).toEqual([])
+    // parent 作為 target root 會掃描自身所有子目錄（包括 nested 這個同時是 source root 的路徑），
+    // 所以兩個內容相同的資料夾都會以 target 側身分出現在結果裡
     const group = result.groups.find((item) => item.items.some((entry) => entry.path === other))
     expect(group).toBeTruthy()
-    // 巢狀來源不列入結果，只顯示目標側的副本
-    expect(group!.items.map((entry) => entry.path)).toEqual([other])
+    const paths = group!.items.map((entry) => entry.path).sort()
+    expect(paths).toEqual([nested, other].sort())
+    expect(group!.items.every((entry) => entry.side === 'target')).toBe(true)
   })
 })
 
