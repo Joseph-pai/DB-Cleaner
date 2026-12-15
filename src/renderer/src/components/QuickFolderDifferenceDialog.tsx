@@ -46,7 +46,22 @@ export function QuickFolderDifferenceDialog({ analysis, onCancel, onConfirm }: P
         ? t('quickDiffContent')
         : reason === 'type'
           ? t('quickDiffType')
-          : t('quickDiffUnknown')
+          : reason === 'newer'
+            ? t('quickDiffNewer')
+            : reason === 'older'
+              ? t('quickDiffOlder')
+              : t('quickDiffUnknown')
+
+  const reasonBadgeClass = (reason: QuickFolderDifferenceReason) =>
+    reason === 'unique'
+      ? 'blue'
+      : reason === 'content' || reason === 'type'
+        ? 'red'
+        : reason === 'newer'
+          ? 'green'
+          : reason === 'older'
+            ? 'gray'
+            : 'amber'
 
   const confirm = async () => {
     if (needsDestination && !destination) {
@@ -118,7 +133,7 @@ export function QuickFolderDifferenceDialog({ analysis, onCancel, onConfirm }: P
                   <div className="quick-difference-entries">
                     {row.source.differences.slice(0, PREVIEW_LIMIT).map((entry) => (
                       <div key={`${entry.relativePath}-${entry.reason}`}>
-                        <span className={`badge ${entry.reason === 'unique' ? 'blue' : 'amber'}`}>
+                        <span className={`badge ${reasonBadgeClass(entry.reason)}`}>
                           {reasonLabel(entry.reason)}
                         </span>
                         <span title={entry.relativePath || path}>{entry.relativePath || path}</span>

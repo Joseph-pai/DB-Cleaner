@@ -59,7 +59,7 @@ async function writeBoth(relativePath: string, content: string): Promise<void> {
 }
 
 describe('quick folder difference analysis', () => {
-  it('相同內容即使 mtime 不同也不提示，hidden、0-byte 與空資料夾均納入快照', async () => {
+  it('相同內容且 mtime 完全相同時無差異，hidden、0-byte 與空資料夾均納入快照', async () => {
     await writeBoth('nested/file.txt', 'same')
     await writeBoth('.hidden', 'hidden')
     await writeBoth('zero', '')
@@ -67,8 +67,14 @@ describe('quick folder difference analysis', () => {
       mkdir(join(keep, 'empty')),
       mkdir(join(source, 'empty'))
     ])
-    await utimes(join(keep, 'nested/file.txt'), new Date('2020-01-01'), new Date('2020-01-01'))
-    await utimes(join(source, 'nested/file.txt'), new Date('2024-01-01'), new Date('2024-01-01'))
+    // mtime 也完全一致 → 真正無差異
+    const sameDate = new Date('2024-01-01')
+    await utimes(join(keep, 'nested/file.txt'), sameDate, sameDate)
+    await utimes(join(source, 'nested/file.txt'), sameDate, sameDate)
+    await utimes(join(keep, '.hidden'), sameDate, sameDate)
+    await utimes(join(source, '.hidden'), sameDate, sameDate)
+    await utimes(join(keep, 'zero'), sameDate, sameDate)
+    await utimes(join(source, 'zero'), sameDate, sameDate)
 
     const result = await analyzeQuickFolderDifferences(request)
     expect(result.groups).toEqual([])
@@ -76,6 +82,23 @@ describe('quick folder difference analysis', () => {
     expect(result.folderHashes[source]).toMatch(/^[0-9a-f]{64}$/)
     const snapshot = await snapshotQuickFolder(source)
     expect([...snapshot.records.keys()]).toEqual(expect.arrayContaining(['.hidden', 'zero', 'empty']))
+  })
+
+  it('相同內容但 mtime 不同時標示 newer/older', async () => {
+    await writeBoth('a.txt', 'content')
+    await writeBoth('b.txt', 'content')
+    await utimes(join(keep, 'a.txt'), new Date('2020-01-01'), new Date('2020-01-01'))
+    await utimes(join(source, 'a.txt'), new Date('2024-01-01'), new Date('2024-01-01'))
+    await utimes(join(keep, 'b.txt'), new Date('2024-01-01'), new Date('2024-01-01'))
+    await utimes(join(source, 'b.txt'), new Date('2020-01-01'), new Date('2020-01-01'))
+
+    const result = await analyzeQuickFolderDifferences(request)
+    expect(result.groups).toHaveLength(1)
+    const diffs = result.groups[0].sources[0].differences
+    expect(diffs).toEqual(expect.arrayContaining([
+      expect.objectContaining({ relativePath: 'a.txt', reason: 'newer' }),
+      expect.objectContaining({ relativePath: 'b.txt', reason: 'older' })
+    ]))
   })
 
   it('僅保留份獨有的項目不觸發差異視窗', async () => {

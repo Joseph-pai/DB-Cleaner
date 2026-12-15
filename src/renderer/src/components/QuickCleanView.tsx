@@ -45,8 +45,11 @@ function QuickGroup({
   invalid,
   devices,
   disabled,
+  analyzed,
+  analyzing,
   onKeep,
-  onToggle
+  onToggle,
+  onCompare
 }: {
   group: CompareGroup
   keep?: string
@@ -54,8 +57,11 @@ function QuickGroup({
   invalid: boolean
   devices: DeviceInfo[]
   disabled: boolean
+  analyzed?: boolean
+  analyzing?: boolean
   onKeep: (path: string) => void
   onToggle: () => void
+  onCompare?: () => void
 }): ReactElement {
   const { t } = useI18n()
   const names = [...new Set(group.items.map((item) => item.name))]
@@ -106,6 +112,14 @@ function QuickGroup({
             </div>
           )
         })}
+        {group.kind === 'folder' && selected && keep && onCompare ? (
+          <div className="group-compare-bar">
+            <button className="btn small" disabled={analyzing || disabled} onClick={onCompare}>
+              <Icon name="search" className="sm" />
+              {analyzing ? t('quickCompareLoading') : analyzed ? t('quickCompareContentDone') : t('quickCompareContent')}
+            </button>
+          </div>
+        ) : null}
       </div>
     </article>
   )
@@ -132,6 +146,9 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [kindFilter, setKindFilter] = useState<QuickCleanKindFilter>('all')
   const [analyzing, setAnalyzing] = useState(false)
   const [differenceAnalysis, setDifferenceAnalysis] = useState<QuickFolderAnalysisResult | null>(null)
+  const [analyzedResults, setAnalyzedResults] = useState<Record<string, QuickFolderAnalysisResult>>({})
+  const [activeCompareGroup, setActiveCompareGroup] = useState<string | null>(null)
+  const [groupAnalyzing, setGroupAnalyzing] = useState<Record<string, boolean>>({})
   const operationGroupsRef = useRef<string[]>([])
   const operationHandledPathsRef = useRef<string[]>([])
   const operationNoticePrefixRef = useRef('')
@@ -277,35 +294,44 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   }
 
   const openCleanup = async () => {
-    if (!validation.valid || analyzing) return
-    setAnalyzing(true)
+    if (!validation.valid) return
+    openDeleteOperation(validation.selectedItems, selected, {})
+  }
+
+  const compareGroupContent = async (groupId: string) => {
+    const group = groups.find((g) => g.id === groupId)
+    const keepPath = keeps[groupId]
+    if (!group || !keepPath) return
+
+    // 已有缓存直接展示
+    const cached = analyzedResults[groupId]
+    if (cached) {
+      setDifferenceAnalysis(cached)
+      setActiveCompareGroup(groupId)
+      return
+    }
+
+    setGroupAnalyzing((current) => ({ ...current, [groupId]: true }))
     setError('')
-    setNotice('')
-    setDifferenceAnalysis(null)
     try {
-      const folderTargets = groups.flatMap((group) => {
-        const keepPath = keeps[group.id]
-        if (group.kind !== 'folder' || !selectedGroups.includes(group.id) || !keepPath) return []
-        return [{
+      const analysis = await window.api.analyzeQuickFolderDifferences({
+        groups: [{
           id: group.id,
           keepPath,
           sourcePaths: group.items.filter((item) => item.path !== keepPath).map((item) => item.path)
         }]
       })
-      let folderHashes: Record<string, string> = {}
-      if (folderTargets.length > 0) {
-        const analysis = await window.api.analyzeQuickFolderDifferences({ groups: folderTargets })
-        folderHashes = analysis.folderHashes
-        if (analysis.groups.length > 0) {
-          setDifferenceAnalysis(analysis)
-          return
-        }
-      }
-      openDeleteOperation(validation.selectedItems, selected, folderHashes)
+      setAnalyzedResults((current) => ({ ...current, [groupId]: analysis }))
+      setDifferenceAnalysis(analysis)
+      setActiveCompareGroup(groupId)
     } catch (cause) {
       setError((cause as Error).message)
     } finally {
-      setAnalyzing(false)
+      setGroupAnalyzing((current) => {
+        const next = { ...current }
+        delete next[groupId]
+        return next
+      })
     }
   }
 
@@ -325,17 +351,50 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         count: applied.moved.length
       }))
     }
-    const deletePaths = new Set(applied.deletePaths)
-    const items = validation.selectedItems.filter((item) => !item.isDirectory || deletePaths.has(item.path))
-    const itemPaths = new Set(items.map((item) => item.path))
+
+    // 清理缓存
+    if (activeCompareGroup) {
+      setAnalyzedResults((current) => {
+        const next = { ...current }
+        delete next[activeCompareGroup]
+        return next
+      })
+    }
+
+    const handled = new Set([...applied.movedSourcePaths, ...applied.deletePaths])
+    // 找出当前群组对应的待删项
+    const currentGroup = activeCompareGroup ? groups.find((g) => g.id === activeCompareGroup) : undefined
+    const currentItems = currentGroup
+      ? currentGroup.items.filter((item) => item.path !== keeps[currentGroup.id] && handled.has(item.path))
+      : validation.selectedItems.filter((item) => handled.has(item.path))
+
+    if (currentItems.length === 0) {
+      // 全部搬移，不需删除
+      operationGroupsRef.current = activeCompareGroup ? [activeCompareGroup] : operationGroupsRef.current
+      operationHandledPathsRef.current = [...applied.movedSourcePaths]
+      operationNoticePrefixRef.current = applied.moved.length > 0 ? t('quickDifferencesMoved', { count: applied.moved.length }) : ''
+      setDifferenceAnalysis(null)
+      setActiveCompareGroup(null)
+      finishOperation(t('quickDifferencesMovedOnly', { count: applied.moved.length }))
+      return
+    }
+
+    operationGroupsRef.current = activeCompareGroup ? [activeCompareGroup] : operationGroupsRef.current
+    operationHandledPathsRef.current = [...applied.movedSourcePaths]
+    operationNoticePrefixRef.current = applied.moved.length > 0 ? t('quickDifferencesMoved', { count: applied.moved.length }) : ''
     setDifferenceAnalysis(null)
-    openDeleteOperation(
-      items,
-      selected.filter((path) => itemPaths.has(path)),
-      applied.folderHashes,
-      applied.movedSourcePaths,
-      applied.moved.length
-    )
+    setActiveCompareGroup(null)
+    setOperation({
+      type: 'delete',
+      entries: currentItems.map(quickCleanFileEntry),
+      guard: buildQuickCleanGuard(
+        activeCompareGroup ? [currentGroup!] : groups,
+        keeps,
+        currentItems.map((item) => item.path),
+        applied.folderHashes
+      ),
+      ignored: {}
+    })
   }
 
   return (
@@ -485,8 +544,20 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     invalid={validation.invalidGroups.includes(group.id)}
                     devices={devices}
                     disabled={analyzing}
-                    onKeep={(path) => setKeeps((current) => ({ ...current, [group.id]: path }))}
+                    analyzed={Boolean(analyzedResults[group.id])}
+                    analyzing={Boolean(groupAnalyzing[group.id])}
+                    onKeep={(path) => {
+                      setKeeps((current) => ({ ...current, [group.id]: path }))
+                      // 换保留份后清掉缓存的分析
+                      setAnalyzedResults((current) => {
+                        if (!current[group.id]) return current
+                        const next = { ...current }
+                        delete next[group.id]
+                        return next
+                      })
+                    }}
                     onToggle={() => setSelectedGroups((current) => current.includes(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id])}
+                    onCompare={() => void compareGroupContent(group.id)}
                   />
                 ))}
               </div>
@@ -511,7 +582,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
       {differenceAnalysis ? (
         <QuickFolderDifferenceDialog
           analysis={differenceAnalysis}
-          onCancel={() => setDifferenceAnalysis(null)}
+          onCancel={() => { setDifferenceAnalysis(null); setActiveCompareGroup(null) }}
           onConfirm={confirmDifferences}
         />
       ) : null}

@@ -235,7 +235,7 @@ export interface QuickFolderAnalysisRequest {
 }
 
 export type QuickFolderEntryKind = 'file' | 'folder' | 'symlink' | 'other'
-export type QuickFolderDifferenceReason = 'unique' | 'content' | 'type' | 'unknown'
+export type QuickFolderDifferenceReason = 'unique' | 'content' | 'type' | 'unknown' | 'newer' | 'older'
 export type QuickFolderDifferenceAction = 'move' | 'delete'
 
 export interface QuickFolderDifferenceEntry {

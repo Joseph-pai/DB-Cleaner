@@ -177,11 +177,14 @@ function compareSnapshots(
     if (sourceRecord.kind !== keepRecord.kind) reason = 'type'
     else if (sourceRecord.message || keepRecord.message) reason = 'unknown'
     else if (sourceRecord.kind === 'symlink' || sourceRecord.kind === 'other') reason = 'unknown'
-    else if (
-      sourceRecord.kind === 'file' &&
-      (sourceRecord.size !== keepRecord.size || !sourceRecord.hash || sourceRecord.hash !== keepRecord.hash)
-    ) {
-      reason = sourceRecord.hash && keepRecord.hash ? 'content' : 'unknown'
+    else if (sourceRecord.kind === 'file') {
+      const contentSame = sourceRecord.size === keepRecord.size && sourceRecord.hash && sourceRecord.hash === keepRecord.hash
+      if (contentSame) {
+        if (sourceRecord.mtime > keepRecord.mtime + 1000) reason = 'newer'
+        else if (sourceRecord.mtime + 1000 < keepRecord.mtime) reason = 'older'
+      } else {
+        reason = sourceRecord.hash && keepRecord.hash ? 'content' : 'unknown'
+      }
     }
 
     if (reason) {

@@ -471,8 +471,11 @@ const zhTW = {
   quickDiffOther: '其他',
   quickDiffKeepOnly: '僅保留份擁有',
   quickDiffKeepOnlyHint: '這些項目不會因清理其他副本而遺失，不需要搬移。',
-
-  // 掃描錯誤（renderer 產生）
+  quickCompareContent: '比對內容',
+  quickCompareLoading: '正在比對內容…',
+  quickCompareContentDone: '重新比對內容',
+  quickDiffNewer: '待清理副本較新',
+  quickDiffOlder: '待清理副本較舊',
   scanPermissionError: '無法讀取來源（權限不足）。請在系統設定開啟「完整磁碟存取權限」後重新啟動 App。',
   scanMissingError: '來源資料夾不存在或裝置已離線，已停止掃描。',
   scanReadError: '無法讀取來源：{message}',
@@ -923,7 +926,11 @@ const zhCN: Record<TranslationKey, string> = {
   quickDiffOther: '其他',
   quickDiffKeepOnly: '仅保留份拥有',
   quickDiffKeepOnlyHint: '这些项目不会因清理其他副本而丢失，不需要移动。',
-
+  quickCompareContent: '比对内容',
+  quickCompareLoading: '正在比对内容…',
+  quickCompareContentDone: '重新比对内容',
+  quickDiffNewer: '待清理副本更新',
+  quickDiffOlder: '待清理副本更旧',
   scanPermissionError: '无法读取来源（权限不足）。请在系统设置开启「完整磁盘访问权限」后重新启动 App。',
   scanMissingError: '来源文件夹不存在或设备已离线，已停止扫描。',
   scanReadError: '无法读取来源：{message}',
@@ -1381,7 +1388,11 @@ const en: Record<TranslationKey, string> = {
   quickDiffOther: 'Other',
   quickDiffKeepOnly: 'Only in the kept copy',
   quickDiffKeepOnlyHint: 'These items will not be lost when other copies are cleaned and do not need to be moved.',
-
+  quickCompareContent: 'Compare Content',
+  quickCompareLoading: 'Comparing content…',
+  quickCompareContentDone: 'Re-compare Content',
+  quickDiffNewer: 'Newer in cleanup copy',
+  quickDiffOlder: 'Older in cleanup copy',
   scanPermissionError:
     'Cannot read the source (permission denied). Enable Full Disk Access in System Settings and restart the app.',
   scanMissingError: 'The source folder does not exist or the device is offline; the scan was stopped.',
