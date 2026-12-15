@@ -23,6 +23,8 @@ import type {
   RestoreCandidate,
   RestoreConflict,
   RestoreConflictCheck,
+  SameNameCompareRequest,
+  SameNameCompareResult,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -71,6 +73,7 @@ export interface DbCleanerApi {
   startCompare: (request: CompareRequest) => Promise<string>
   cancelCompare: (jobId: string) => Promise<boolean>
   verifyCompare: (targets: CompareVerifyTarget[]) => Promise<CompareVerifyGroupResult[]>
+  compareSameName: (request: SameNameCompareRequest) => Promise<SameNameCompareResult>
   onCompareProgress: (callback: (progress: CompareProgress) => void) => () => void
   onCompareDone: (callback: (result: CompareResult) => void) => () => void
   onCompareCancelled: (callback: (jobId: string) => void) => () => void

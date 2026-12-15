@@ -19,6 +19,7 @@ import type {
   QuickFolderAnalysisTarget,
   QuickFolderApplyRequest,
   QuickFolderApplyResult,
+  SameNameCompareRequest,
   ReadDirResult,
   RestoreConflict,
   RestoreConflictCheck,
@@ -63,6 +64,7 @@ import {
   planQuickFolderMoves,
   verifyQuickFolderAnalysis
 } from './quick-folder-differences'
+import { compareSameName } from './same-name-compare'
 import { cancelAllScans, cancelScan, setMediaPlayback, startScan } from './scan-manager'
 import { searchByName } from './search-engine'
 import { registerMediaIpc } from './media'
@@ -733,6 +735,24 @@ export function registerIpc(): void {
         hashContent: request.hashContent !== false
       },
       join(app.getPath('userData'), 'hash-cache.json')
+    )
+  })
+
+  ipcMain.handle('compare:same-name', async (_event, request: SameNameCompareRequest) => {
+    if (!request || typeof request.sourceRoot !== 'string' || typeof request.targetRoot !== 'string') {
+      throw new Error('同名比對需要來源與目標各一個資料夾')
+    }
+    const sourceRoot = await ensureAuthorized(request.sourceRoot)
+    const targetRoot = await ensureAuthorized(request.targetRoot)
+    const settings = await loadSettings()
+    return compareSameName(
+      {
+        sourceRoot,
+        targetRoot,
+        includeHidden: Boolean(request.includeHidden),
+        exclusions: Array.isArray(request.exclusions) ? request.exclusions : []
+      },
+      { protectedPaths: settings.protectedPaths }
     )
   })
 

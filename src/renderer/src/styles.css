@@ -457,3 +457,18 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .result-closed-card { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 0 22px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px; background: #fbfcfe; color: #59667a; font-size: 12px; }
 .result-closed-card > div { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .result-closed-card strong { color: var(--ink); }
+
+/* 同名資料夾比對 */
+.same-name-modal { width: min(1040px, calc(100vw - 60px)); }
+.same-name-panel { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.same-name-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+.same-name-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.same-name-selected { font-size: 12px; color: var(--muted); }
+.same-name-hint { margin: 0; font-size: 11px; color: var(--muted); }
+.same-name-tree { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: 6px 0 10px; }
+.same-name-row { display: flex; align-items: center; gap: 7px; padding: 5px 10px; font-size: 12px; }
+.same-name-row:hover { background: #f7f9fc; }
+.same-name-row.protected { opacity: .62; }
+.same-name-row .same-name-spacer { width: 16px; flex: none; }
+.same-name-row .same-name-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #39445a; }
+.same-name-row .same-name-meta { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }

@@ -287,6 +287,51 @@ export interface QuickFolderApplyResult {
   failures: OperationItemResult[]
 }
 
+/** 同名比對：只列目標側項目，來源側僅作為保留基準與狀態判斷 */
+export type SameNameStatus = 'identical' | 'older' | 'newer' | 'different' | 'onlyTarget' | 'protected' | 'unreadable'
+
+export interface SameNameNode {
+  /** 目標側完整路徑，同時作為節點 id */
+  path: string
+  name: string
+  kind: 'file' | 'folder'
+  status: SameNameStatus
+  size: number | null
+  mtime: number
+  /** 資料夾：遞迴統計的檔案數與總大小（來源側／目標側） */
+  sourceFiles?: number
+  targetFiles?: number
+  sourceBytes?: number
+  targetBytes?: number
+  /** 檔案：來源側對應路徑，僅作說明，不列入刪除 */
+  sourcePath?: string
+  /** 內容雜湊；清理前供驗證 */
+  hash?: string
+  /** 命中保護清單，不可勾選 */
+  protected?: boolean
+  /** 預設是否勾選（表示目標這份可清理） */
+  defaultChecked: boolean
+  children?: SameNameNode[]
+}
+
+export interface SameNameCompareRequest {
+  sourceRoot: string
+  targetRoot: string
+  includeHidden: boolean
+  exclusions: string[]
+}
+
+export interface SameNameCompareResult {
+  sourceRoot: string
+  targetRoot: string
+  nodes: SameNameNode[]
+  /** 讀取失敗或權限不足而被跳過的路徑 */
+  skipped: string[]
+  protectedSkipped: number
+  /** 節點過多時截斷 */
+  truncated: boolean
+}
+
 export interface CompareMember {
   relativePath: string
   size: number

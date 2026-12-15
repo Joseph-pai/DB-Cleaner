@@ -18,7 +18,7 @@ import type {
 import { DEFAULT_EXCLUSIONS, isExcluded } from '../shared/exclusions'
 import { protectedRootOf } from '../shared/protection'
 import { isSameOrWithin } from '../shared/compare-selection'
-import { normalizePath, removeNestedPaths } from './path-guard'
+import { isPathWithin, normalizePath, removeNestedPaths } from './path-guard'
 
 const QUICK_BYTES = 64 * 1024
 const DEFAULT_CONCURRENCY = 4
@@ -391,12 +391,12 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   }
 
   try {
-    /** 同側的其他獨立根路徑：走訪時不進入，交給它們以自己的 side 掃描；
-     *  對方側的根路徑則允許進入，讓兩側都各自產生自己的 side candidate */
-    const foreignRootsForSide = (root: string, side: 'source' | 'target'): Set<string> => {
+    /** 嚴格位於目前根路徑底下的其他根路徑：走訪時不進入，交給它們以自己的 side 掃描。
+     *  同一個實體子樹若被父層再掃一次，會把同一份檔案誤判成自己的重複。 */
+    const foreignRootsForSide = (root: string): Set<string> => {
       const set = new Set<string>()
-      for (const [path, sides] of rootSides) {
-        if (path !== root && sides.has(side)) set.add(path)
+      for (const path of rootSides.keys()) {
+        if (path !== root && isPathWithin(root, path)) set.add(path)
       }
       return set
     }
@@ -462,7 +462,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           if (info.isDirectory()) {
             const item = await candidate(root, true, side)
             if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
-            await walk(root, 0, side, foreignRootsForSide(root, side))
+            await walk(root, 0, side, foreignRootsForSide(root))
           } else if (info.isFile()) {
             const item = await candidate(root, false, side)
             if (item) {

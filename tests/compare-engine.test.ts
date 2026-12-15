@@ -302,13 +302,46 @@ describe('compareRoots 來源與目標', () => {
     })
 
     expect(result.excludedSources).toEqual([])
-    // parent 作為 target root 會掃描自身所有子目錄（包括 nested 這個同時是 source root 的路徑），
-    // 所以兩個內容相同的資料夾都會以 target 側身分出現在結果裡
+    // 巢狀來源本身不重複掃描（避免同一份檔案被當成自己重複），只顯示目標側的其他副本
     const group = result.groups.find((item) => item.items.some((entry) => entry.path === other))
     expect(group).toBeTruthy()
-    const paths = group!.items.map((entry) => entry.path).sort()
-    expect(paths).toEqual([nested, other].sort())
-    expect(group!.items.every((entry) => entry.side === 'target')).toBe(true)
+    expect(group!.items.map((entry) => entry.path)).toEqual([other])
+  })
+
+  it('來源與目標是同一個資料夾時仍能找出重複', async () => {
+    const folder = join(root, 'self')
+    await mkdir(join(folder, 'a'), { recursive: true })
+    await mkdir(join(folder, 'b'), { recursive: true })
+    await writeFile(join(folder, 'a', 'same.txt'), 'same-content')
+    await writeFile(join(folder, 'b', 'same.txt'), 'same-content')
+
+    const result = await compareRoots([folder], {
+      sourceRoots: [folder],
+      targetRoots: [folder],
+      includeFolders: false,
+      hashContent: false
+    })
+
+    const group = result.groups.find((item) => item.items.length === 2)
+    expect(group).toBeTruthy()
+    expect(group!.items.every((item) => item.side === 'target')).toBe(true)
+  })
+
+  it('來源位於目標內時不會把同一份檔案當成自己的重複', async () => {
+    const parent = join(root, 'parent')
+    const nested = join(parent, 'nested')
+    await mkdir(nested, { recursive: true })
+    await writeFile(join(nested, 'only.txt'), 'only-here')
+
+    const result = await compareRoots([nested, parent], {
+      sourceRoots: [nested],
+      targetRoots: [parent],
+      includeFolders: false,
+      hashContent: false
+    })
+
+    const paths = result.groups.flatMap((group) => group.items.map((item) => item.path))
+    expect(paths).not.toContain(join(nested, 'only.txt'))
   })
 })
 

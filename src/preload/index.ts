@@ -24,6 +24,8 @@ import type {
   RestoreCandidate,
   RestoreConflict,
   RestoreConflictCheck,
+  SameNameCompareRequest,
+  SameNameCompareResult,
   ScanErrorPayload,
   ScanProgress,
   ScanRequest,
@@ -96,6 +98,8 @@ const api = {
   cancelCompare: (jobId: string) => ipcRenderer.invoke('compare:cancel', jobId) as Promise<boolean>,
   verifyCompare: (targets: CompareVerifyTarget[]) =>
     ipcRenderer.invoke('compare:verify', targets) as Promise<CompareVerifyGroupResult[]>,
+  compareSameName: (request: SameNameCompareRequest) =>
+    ipcRenderer.invoke('compare:same-name', request) as Promise<SameNameCompareResult>,
   onCompareProgress: (callback: (progress: CompareProgress) => void) => subscribe('compare:progress', callback),
   onCompareDone: (callback: (result: CompareResult) => void) => subscribe('compare:done', callback),
   onCompareCancelled: (callback: (jobId: string) => void) => subscribe('compare:cancelled', callback),
