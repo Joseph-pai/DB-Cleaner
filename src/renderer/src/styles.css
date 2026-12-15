@@ -472,3 +472,23 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .same-name-row .same-name-spacer { width: 16px; flex: none; }
 .same-name-row .same-name-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #39445a; }
 .same-name-row .same-name-meta { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+/* 比對結果樹狀清單 */
+.result-tree { margin-bottom: 8px; border: 1px solid var(--line); border-radius: 9px; background: #fff; padding: 6px 0 8px; }
+.result-tree-row { display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 4px 10px; font-size: 12px; }
+.result-tree-row:hover { background: #f7f9fc; }
+.result-tree-row.folder { background: #fafbfc; }
+.result-tree-row.folder:hover { background: #f2f5fa; }
+.result-tree-row > input[type='checkbox'] { flex: none; width: 15px; height: 15px; accent-color: var(--blue); cursor: pointer; }
+.result-tree-row .tree-toggle { flex: none; width: 18px; height: 24px; }
+.result-tree-row .tree-toggle.expanded .icon { transform: rotate(90deg); }
+.result-tree-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: #39445a; }
+.result-tree-row.leaf .result-tree-name { font-weight: 500; }
+.result-tree-info { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.result-tree-date { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.result-tree-actions { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
+.result-tree-actions:empty { display: none; }
+.keep-check { display: inline-flex; align-items: center; gap: 4px; color: #59667a; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.keep-check input { accent-color: var(--green); }
+.keep-check.keeping { color: var(--green); font-weight: 650; }
+.result-tree-spacer { flex: none; width: 18px; }

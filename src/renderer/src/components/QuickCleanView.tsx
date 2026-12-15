@@ -5,7 +5,6 @@ import type {
   ComparePhase,
   CompareProgress,
   CompareResult,
-  DeviceInfo,
   OperationItemResult,
   QuickFolderAnalysisResult,
   QuickFolderApplyResult,
@@ -25,11 +24,17 @@ import {
   updateQuickCleanGroupsAfterOperation,
   type QuickCleanKindFilter
 } from '../../../shared/quick-clean'
+import {
+  buildResultTree,
+  collectResultTreeFolderKeys,
+  type ResultTreeLeaf
+} from '../../../shared/result-tree'
 import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
+import { ResultTree } from './ResultTree'
 import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
@@ -39,91 +44,10 @@ const phaseKeys: Record<ComparePhase, TranslationKey> = {
   folders: 'comparePhaseFolders'
 }
 
-function QuickGroup({
-  group,
-  keep,
-  selected,
-  invalid,
-  devices,
-  disabled,
-  analyzed,
-  analyzing,
-  onKeep,
-  onToggle,
-  onCompare
-}: {
+/** 樹狀結果的葉節點：群組＋項目 */
+interface QuickCleanLeaf {
   group: CompareGroup
-  keep?: string
-  selected: boolean
-  invalid: boolean
-  devices: DeviceInfo[]
-  disabled: boolean
-  analyzed?: boolean
-  analyzing?: boolean
-  onKeep: (path: string) => void
-  onToggle: () => void
-  onCompare?: () => void
-}): ReactElement {
-  const { t } = useI18n()
-  const names = [...new Set(group.items.map((item) => item.name))]
-  const displayName = names.join(' / ')
-  return (
-    <article className={`compare-group${invalid ? ' invalid' : ''}`}>
-      <div className="compare-group-head">
-        <label className="clean-check">
-          <input type="checkbox" checked={selected} disabled={disabled} onChange={onToggle} aria-label={t('quickSelectGroup', { name: displayName })} />
-          {t('quickCleanGroup')}
-        </label>
-        <Icon name={group.kind === 'folder' ? 'folder' : 'file'} />
-        <div className="compare-group-title">
-          <strong className="compare-group-name" title={displayName}>{displayName}</strong>
-          <span>{group.kind === 'folder' ? t('typeFolder') : t('typeFile')}・{t('compareCopies', { count: group.items.length })}</span>
-        </div>
-        {selected && !keep ? <span className="badge red">{t('quickKeepRequired')}</span> : null}
-        <strong>{formatBytes(group.size)}</strong>
-      </div>
-      <div className="compare-group-body">
-        <div className="keep-hint">{t('quickKeepHint')}</div>
-        {group.items.map((item) => {
-          const isKeep = keep === item.path
-          const willClean = selected && !isKeep
-          return (
-            <div className={`compare-item${isKeep ? ' keeping' : ''}`} key={item.path}>
-              <input
-                type="radio"
-                name={`quick-keep-${group.id}`}
-                checked={isKeep}
-                disabled={disabled}
-                onChange={() => onKeep(item.path)}
-                aria-label={t('compareKeepAria', { path: item.path })}
-              />
-              <span className={isKeep ? 'badge green' : willClean ? 'badge red' : 'badge gray'}>
-                {isKeep ? t('comparePrimaryKeep') : willClean ? t('quickWillClean') : t('compareSetKeep')}
-              </span>
-              <span className={`badge ${isExternalPath(devices, item.path) ? 'amber' : 'gray'}`}>
-                {isExternalPath(devices, item.path) ? t('external') : t('local')}
-              </span>
-              <div className="compare-path">
-                <strong>{item.path}</strong>
-                <small>{formatDate(item.mtime)}・{formatBytes(item.size)}</small>
-                {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
-                  <small>{t('compareIgnoredItems', { count: item.ignoredFiles ?? 0, size: formatBytes(item.ignoredBytes ?? 0) })}</small>
-                ) : null}
-              </div>
-            </div>
-          )
-        })}
-        {group.kind === 'folder' && selected && keep && onCompare ? (
-          <div className="group-compare-bar">
-            <button className="btn small" disabled={analyzing || disabled} onClick={onCompare}>
-              <Icon name="search" className="sm" />
-              {analyzing ? t('quickCompareLoading') : analyzed ? t('quickCompareContentDone') : t('quickCompareContent')}
-            </button>
-          </div>
-        ) : null}
-      </div>
-    </article>
-  )
+  item: CompareItem
 }
 
 export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactElement {
@@ -154,6 +78,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [groupAnalyzing, setGroupAnalyzing] = useState<Record<string, boolean>>({})
   const [scanIssue, setScanIssue] = useState<ScanIssue | null>(null)
   const [resolvingIssue, setResolvingIssue] = useState(false)
+  /** 樹狀結果的資料夾展開狀態；未設定時預設展開 */
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const operationGroupsRef = useRef<string[]>([])
   const operationHandledPathsRef = useRef<string[]>([])
   const operationNoticePrefixRef = useRef('')
@@ -217,6 +143,79 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   )
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
   const allSelected = visibleGroups.length > 0 && visibleGroups.every((group) => selectedGroups.includes(group.id))
+  const resultTree = useMemo(() => {
+    const entries = visibleGroups.flatMap((group) =>
+      group.items.map((item) => ({
+        key: `${group.id}:${item.path}`,
+        path: item.path,
+        name: item.name,
+        isDirectory: item.isDirectory,
+        item: { group, item }
+      }))
+    )
+    return buildResultTree(entries)
+  }, [visibleGroups])
+  const treeFolderKeys = useMemo(() => collectResultTreeFolderKeys(resultTree), [resultTree])
+  const allExpanded = treeFolderKeys.every((key) => expanded[key] ?? true)
+  const isLeafChecked = (leaf: ResultTreeLeaf<QuickCleanLeaf>): boolean =>
+    selectedGroups.includes(leaf.item.group.id) && keeps[leaf.item.group.id] !== leaf.item.item.path
+  /**
+   * 勾選＝納入清理；取消勾選＝設為保留。
+   * 每組只能保留一份：取消勾選時最後一個未勾選項目成為保留，
+   * 整組都被取消勾選時視為不清理該組。
+   */
+  const toggleLeaves = (leaves: ResultTreeLeaf<QuickCleanLeaf>[], checked: boolean): void => {
+    if (leaves.length === 0) return
+    const affected = new Map<string, { group: CompareGroup; items: CompareItem[] }>()
+    for (const leaf of leaves) {
+      const entry = affected.get(leaf.item.group.id) ?? { group: leaf.item.group, items: [] }
+      entry.items.push(leaf.item.item)
+      affected.set(leaf.item.group.id, entry)
+    }
+    const nextKeeps = { ...keeps }
+    const nextGroups = new Set(selectedGroups)
+    const changedKeepGroups: string[] = []
+    for (const [groupId, entry] of affected) {
+      const keepPath = nextKeeps[groupId]
+      if (checked) {
+        nextGroups.add(groupId)
+        if (keepPath && entry.items.some((item) => item.path === keepPath)) {
+          delete nextKeeps[groupId]
+          changedKeepGroups.push(groupId)
+        }
+        continue
+      }
+      if (!nextGroups.has(groupId)) continue
+      const affectedPaths = new Set(entry.items.map((item) => item.path))
+      const stillChecked = entry.group.items.filter(
+        (item) => item.path !== keepPath && !affectedPaths.has(item.path)
+      )
+      if (stillChecked.length === 0) {
+        // 整組不再清理
+        nextGroups.delete(groupId)
+        delete nextKeeps[groupId]
+        changedKeepGroups.push(groupId)
+      } else if (!keepPath) {
+        const kept = entry.items[entry.items.length - 1]
+        nextKeeps[groupId] = kept.path
+        changedKeepGroups.push(groupId)
+      }
+    }
+    setKeeps(nextKeeps)
+    if (changedKeepGroups.length > 0) {
+      // 換保留份後清掉快取的內容分析
+      setAnalyzedResults((current) => {
+        let next = current
+        for (const groupId of changedKeepGroups) {
+          if (!next[groupId]) continue
+          if (next === current) next = { ...current }
+          delete next[groupId]
+        }
+        return next
+      })
+    }
+    setSelectedGroups([...nextGroups])
+  }
   const deviceRoot = devices.some((device) => device.path === root) ? root : ''
   /** 掃描根與保護清單衝突的路徑（雙向：根在保護內，或保護項在根內） */
   const protectionConflicts = useMemo(() => {
@@ -586,9 +585,21 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                   >
                     {allSelected ? t('quickClearVisible') : t('quickSelectVisible')}
                   </button>
+                  <button
+                    className="btn small"
+                    disabled={treeFolderKeys.length === 0}
+                    onClick={() =>
+                      setExpanded(
+                        Object.fromEntries(treeFolderKeys.map((key) => [key, !allExpanded]))
+                      )
+                    }
+                  >
+                    {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
+                  </button>
                   <span className="badge gray">{t('quickGroupsSelected', { count: selectedGroups.length })}</span>
                 </div>
               ) : null}
+              {groups.length > 0 ? <div className="keep-hint">{t('quickKeepHint')}</div> : null}
               <div className="compare-results">
                 {groups.length === 0 ? (
                   <div className="empty-state">
@@ -602,31 +613,72 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     <strong>{t('compareNoFilterGroups')}</strong>
                     <span>{t('quickNoFilterHint')}</span>
                   </div>
-                ) : visibleGroups.map((group) => (
-                  <QuickGroup
-                    key={group.id}
-                    group={group}
-                    keep={keeps[group.id]}
-                    selected={selectedGroups.includes(group.id)}
-                    invalid={validation.invalidGroups.includes(group.id)}
-                    devices={devices}
-                    disabled={analyzing}
-                    analyzed={Boolean(analyzedResults[group.id])}
-                    analyzing={Boolean(groupAnalyzing[group.id])}
-                    onKeep={(path) => {
-                      setKeeps((current) => ({ ...current, [group.id]: path }))
-                      // 换保留份后清掉缓存的分析
-                      setAnalyzedResults((current) => {
-                        if (!current[group.id]) return current
-                        const next = { ...current }
-                        delete next[group.id]
-                        return next
-                      })
+                ) : (
+                  <ResultTree
+                    root={resultTree}
+                    expanded={expanded}
+                    defaultExpanded
+                    onToggleExpand={(key) =>
+                      setExpanded((current) => ({ ...current, [key]: !(current[key] ?? true) }))
+                    }
+                    isChecked={isLeafChecked}
+                    isDisabled={() => analyzing}
+                    onToggleLeaves={toggleLeaves}
+                    renderLeafInfo={(leaf) => {
+                      const { group, item } = leaf.item
+                      const groupSelected = selectedGroups.includes(group.id)
+                      const isKeep = keeps[group.id] === item.path
+                      const external = isExternalPath(devices, item.path)
+                      const invalid = groupSelected && validation.invalidGroups.includes(group.id)
+                      return (
+                        <>
+                          <span className="badge gray">{t('compareCopies', { count: group.items.length })}</span>
+                          {groupSelected ? (
+                            <span className={`badge ${isKeep ? 'green' : 'red'}`}>
+                              {isKeep ? t('comparePrimaryKeep') : t('quickWillClean')}
+                            </span>
+                          ) : null}
+                          <span className={`badge ${external ? 'amber' : 'gray'}`}>
+                            {external ? t('external') : t('local')}
+                          </span>
+                          {invalid ? <span className="badge red">{t('quickKeepRequired')}</span> : null}
+                          {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
+                            <span
+                              className="badge amber"
+                              title={t('compareIgnoredItems', {
+                                count: item.ignoredFiles ?? 0,
+                                size: formatBytes(item.ignoredBytes ?? 0)
+                              })}
+                            >
+                              {`+${item.ignoredFiles}`}
+                            </span>
+                          ) : null}
+                          <span className="result-tree-date">{formatDate(item.mtime)}・{formatBytes(item.size)}</span>
+                        </>
+                      )
                     }}
-                    onToggle={() => setSelectedGroups((current) => current.includes(group.id) ? current.filter((id) => id !== group.id) : [...current, group.id])}
-                    onCompare={() => void compareGroupContent(group.id)}
+                    renderLeafActions={(leaf) => {
+                      const { group, item } = leaf.item
+                      if (group.kind !== 'folder' || !selectedGroups.includes(group.id)) return null
+                      if (keeps[group.id] !== item.path) return null
+                      const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
+                      return (
+                        <button
+                          className="btn small"
+                          disabled={analyzing || groupAnalyzingNow}
+                          onClick={() => void compareGroupContent(group.id)}
+                        >
+                          <Icon name="search" className="sm" />
+                          {groupAnalyzingNow
+                            ? t('quickCompareLoading')
+                            : analyzedResults[group.id]
+                              ? t('quickCompareContentDone')
+                              : t('quickCompareContent')}
+                        </button>
+                      )
+                    }}
                   />
-                ))}
+                )}
               </div>
               {groups.length > 0 ? (
                 <div className="compare-actionbar">
