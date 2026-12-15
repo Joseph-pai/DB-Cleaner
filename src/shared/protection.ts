@@ -11,7 +11,12 @@ export function findProtected(target: string, protectedPaths: readonly string[])
   return null
 }
 
+/** 找出目標所在的保護根路徑；不在任何保護路徑內時回傳 null */
+export function protectedRootOf(target: string, protectedPaths: readonly string[]): string | null {
+  return protectedPaths.find((root) => isSameOrWithin(root, target)) ?? null
+}
+
 /** 目標本身或位於保護資料夾內（含所有子資料夾與檔案） */
 export function isProtected(target: string, protectedPaths: readonly string[]): boolean {
-  return protectedPaths.some((root) => isSameOrWithin(root, target))
+  return protectedRootOf(target, protectedPaths) !== null
 }

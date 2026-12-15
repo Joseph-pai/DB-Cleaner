@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findProtected, isProtected } from '../src/shared/protection'
+import { findProtected, isProtected, protectedRootOf } from '../src/shared/protection'
 
 describe('protection', () => {
   it('同一路徑視為受保護', () => {
@@ -24,5 +24,11 @@ describe('protection', () => {
   it('findProtected 回傳命中的保護路徑', () => {
     expect(findProtected('/Users/me/Keep/a.txt', ['/x', '/Users/me/Keep'])).toBe('/Users/me/Keep')
     expect(findProtected('/Users/me/Other', ['/x'])).toBeNull()
+  })
+
+  it('protectedRootOf 回傳目標所屬的保護根路徑，用於提示解除保護', () => {
+    expect(protectedRootOf('/Users/me/Downloads/a/b.txt', ['/Users/me/Downloads'])).toBe('/Users/me/Downloads')
+    expect(protectedRootOf('/Users/me/Downloads', ['/Users/me/Downloads'])).toBe('/Users/me/Downloads')
+    expect(protectedRootOf('/Users/me/Downloads/a', ['/Users/me/Downloads/Johnny'])).toBeNull()
   })
 })

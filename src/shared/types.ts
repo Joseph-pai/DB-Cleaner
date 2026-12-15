@@ -370,6 +370,8 @@ export interface CompareResult {
   skipped: SkippedItem[]
   /** 因保護清單而略過的項目數（檔案＋資料夾） */
   protectedSkipped: number
+  /** 本次掃描中導致項目被排除的保護清單路徑 */
+  protectedPaths?: string[]
   files: number
   folders: number
   cacheHits: number

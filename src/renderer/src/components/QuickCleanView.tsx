@@ -15,7 +15,7 @@ import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
 import { formatBytes, formatDate } from '../../../shared/format'
 import { isExternalPath } from '../../../shared/device-path'
-import { validateCompareSelection } from '../../../shared/compare-selection'
+import { isSameOrWithin, validateCompareSelection } from '../../../shared/compare-selection'
 import {
   buildQuickCleanGuard,
   filterQuickCleanGroups,
@@ -30,6 +30,7 @@ import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
+import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -130,6 +131,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const cwd = useAppStore((state) => state.cwd)
   const includeHidden = useAppStore((state) => state.showHidden)
   const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
+  const settings = useAppStore((state) => state.settings)
+  const saveSettings = useAppStore((state) => state.saveSettings)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [root, setRoot] = useState('')
   const [detailed, setDetailed] = useState(false)
@@ -149,6 +152,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [analyzedResults, setAnalyzedResults] = useState<Record<string, QuickFolderAnalysisResult>>({})
   const [activeCompareGroup, setActiveCompareGroup] = useState<string | null>(null)
   const [groupAnalyzing, setGroupAnalyzing] = useState<Record<string, boolean>>({})
+  const [scanIssue, setScanIssue] = useState<ScanIssue | null>(null)
+  const [resolvingIssue, setResolvingIssue] = useState(false)
   const operationGroupsRef = useRef<string[]>([])
   const operationHandledPathsRef = useRef<string[]>([])
   const operationNoticePrefixRef = useRef('')
@@ -177,6 +182,10 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
       setKeeps({})
       const offline = payload.skipped.filter((item) => item.reason === 'offline').length
       if (offline > 0) setNotice(tRef.current('compareOfflineNotice', { count: offline }))
+      const permission = payload.skipped.filter((item) => item.reason === 'permission')
+      if (permission.length > 0) {
+        setScanIssue({ type: 'permission', paths: [...new Set(permission.map((item) => item.path))] })
+      }
     })
     const offError = window.api.onQuickCleanError((payload) => {
       if (jobRef.current && payload.jobId !== jobRef.current) return
@@ -209,6 +218,17 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
   const allSelected = visibleGroups.length > 0 && visibleGroups.every((group) => selectedGroups.includes(group.id))
   const deviceRoot = devices.some((device) => device.path === root) ? root : ''
+  /** 掃描根與保護清單衝突的路徑（雙向：根在保護內，或保護項在根內） */
+  const protectionConflicts = useMemo(() => {
+    if (!root) return []
+    return settings.protectedPaths.filter(
+      (path) => isSameOrWithin(path, root) || isSameOrWithin(root, path)
+    )
+  }, [root, settings.protectedPaths])
+  const permissionSkipped = useMemo(
+    () => [...new Set((result?.skipped ?? []).filter((item) => item.reason === 'permission').map((item) => item.path))],
+    [result]
+  )
 
   const start = async () => {
     if (!root || status === 'running') return
@@ -223,6 +243,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     setOperation(null)
     setDifferenceAnalysis(null)
     setAnalyzing(false)
+    setScanIssue(null)
     pendingCancelRef.current = false
     detailedRef.current = detailed
     jobRef.current = null
@@ -238,6 +259,36 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     } catch (cause) {
       setStatus('error')
       setError((cause as Error).message)
+    }
+  }
+
+  /** 掃描前先檢查保護清單，命中時先讓使用者決定是否解除。 */
+  const requestScan = async () => {
+    if (!root || status === 'running') return
+    if (protectionConflicts.length > 0) {
+      setScanIssue({ type: 'protection', paths: protectionConflicts })
+      return
+    }
+    await start()
+  }
+
+  const resolveScanIssue = async () => {
+    if (!scanIssue || resolvingIssue) return
+    setResolvingIssue(true)
+    try {
+      if (scanIssue.type === 'protection') {
+        const remaining = settings.protectedPaths.filter((path) => !scanIssue.paths.includes(path))
+        await saveSettings({ protectedPaths: remaining })
+        setScanIssue(null)
+        await start()
+      } else {
+        await window.api.openPermissionSettings()
+        setScanIssue(null)
+      }
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setResolvingIssue(false)
     }
   }
 
@@ -434,7 +485,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
               else pendingCancelRef.current = true
             }}>{t('cancel')}</button>
           ) : (
-            <button className="btn primary" disabled={!root} onClick={() => void start()}><Icon name="scan" className="sm" />{t('quickStart')}</button>
+            <button className="btn primary" disabled={!root} onClick={() => void requestScan()}><Icon name="scan" className="sm" />{t('quickStart')}</button>
           )}
         </div>
       </div>
@@ -490,7 +541,23 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                 <span>{t('compareCopies', { count: groups.reduce((sum, group) => sum + group.items.length, 0) })}</span>
                 <span>{t('compareScanSummary', { files: result.files.toLocaleString(), folders: result.folders.toLocaleString() })}</span>
                 {result.skipped.length ? <span className="badge amber">{t('compareSkippedBadge', { count: result.skipped.length })}</span> : null}
-                {result.protectedSkipped ? <span className="badge gray">{t('compareProtectedSkipped', { count: result.protectedSkipped })}</span> : null}
+                {result.protectedSkipped ? (
+                  <button
+                    className="badge amber scan-issue-badge"
+                    title={(result.protectedPaths ?? protectionConflicts).join('\n')}
+                    onClick={() => setScanIssue({ type: 'protection', paths: result.protectedPaths ?? protectionConflicts })}
+                  >
+                    {t('quickProtectedSkipped', { count: result.protectedSkipped })}
+                  </button>
+                ) : null}
+                {permissionSkipped.length > 0 ? (
+                  <button
+                    className="badge red scan-issue-badge"
+                    onClick={() => setScanIssue({ type: 'permission', paths: permissionSkipped })}
+                  >
+                    {t('quickPermissionSkipped', { count: permissionSkipped.length })}
+                  </button>
+                ) : null}
               </div>
               {!resultDetailed ? <div className="notice quick-scan-warning">{t('quickFastWarning')}</div> : null}
               {error ? <div className="notice error quick-scan-warning">{error}</div> : null}
@@ -579,6 +646,14 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         </div>
       ) : null}
 
+      {scanIssue ? (
+        <ScanIssueDialog
+          issue={scanIssue}
+          busy={resolvingIssue}
+          onResolve={() => void resolveScanIssue()}
+          onCancel={() => setScanIssue(null)}
+        />
+      ) : null}
       {differenceAnalysis ? (
         <QuickFolderDifferenceDialog
           analysis={differenceAnalysis}

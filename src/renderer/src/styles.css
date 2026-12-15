@@ -438,6 +438,10 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .quick-keep-only > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
 .quick-keep-only > div > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .group-compare-bar { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); display: flex; justify-content: flex-end; }
+.scan-issue-modal { width: min(560px, calc(100vw - 64px)); }
+.scan-issue-paths { display: flex; flex-direction: column; gap: 6px; max-height: 32vh; overflow: auto; padding: 10px 12px; border-radius: 10px; background: #f7f9fc; border: 1px solid var(--line); }
+.scan-issue-paths code { font-size: 12px; color: #3c4658; overflow-wrap: anywhere; }
+.scan-issue-badge { cursor: pointer; border: 0; font: inherit; }
 
 .result-modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(23, 32, 51, .38); backdrop-filter: blur(2px); display: flex; align-items: center; justify-content: center; padding: 24px; }
 .result-modal { position: relative; width: min(1400px, 94vw); height: min(92vh, 980px); display: flex; flex-direction: column; background: #fff; border-radius: 16px; box-shadow: 0 28px 80px rgba(23, 32, 51, .28); overflow: hidden; }

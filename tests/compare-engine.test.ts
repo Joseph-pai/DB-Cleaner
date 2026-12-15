@@ -43,6 +43,24 @@ describe('compareRoots 資料夾未納入內容', () => {
   })
 })
 
+describe('compareRoots 保護清單', () => {
+  it('受保護項目不列入群組，但回報 protectedSkipped 與命中的保護路徑', async () => {
+    await mkdir(join(root, 'one'))
+    await mkdir(join(root, 'two'))
+    await writeFile(join(root, 'one', 'a.txt'), 'same-content')
+    await writeFile(join(root, 'two', 'a.txt'), 'same-content')
+    const date = new Date('2024-03-01T00:00:00Z')
+    await utimes(join(root, 'one', 'a.txt'), date, date)
+    await utimes(join(root, 'two', 'a.txt'), date, date)
+
+    const result = await compareRoots([root], { protectedPaths: [root] })
+
+    expect(result.groups).toEqual([])
+    expect(result.protectedSkipped).toBeGreaterThan(0)
+    expect(result.protectedPaths).toEqual([root])
+  })
+})
+
 describe('compareRoots 檔案比對', () => {
   it('同內容同檔名同時間列為重複，排除同大小不同內容與 0 byte', async () => {
     await mkdir(join(root, 'one'))

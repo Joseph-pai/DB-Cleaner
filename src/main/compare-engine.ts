@@ -16,7 +16,7 @@ import type {
   SkippedItem
 } from '../shared/types'
 import { DEFAULT_EXCLUSIONS, isExcluded } from '../shared/exclusions'
-import { isProtected } from '../shared/protection'
+import { protectedRootOf } from '../shared/protection'
 import { isSameOrWithin } from '../shared/compare-selection'
 import { normalizePath, removeNestedPaths } from './path-guard'
 
@@ -280,7 +280,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const exclusions = options.exclusions ?? DEFAULT_EXCLUSIONS
   const excludedPaths = options.excludedPaths ?? []
   const protectedPaths = options.protectedPaths ?? []
-  const protectedPath = (path: string): boolean => protectedPaths.length > 0 && isProtected(path, protectedPaths)
+  const protectedPath = (path: string): string | null =>
+    protectedPaths.length > 0 ? protectedRootOf(path, protectedPaths) : null
+  /** 本次掃描中命中保護清單的路徑與項目數，供 UI 提示使用者解除保護 */
+  const protectedHits = new Set<string>()
+  let protectedSkipped = 0
   const excludedByUser = (path: string): boolean =>
     excludedPaths.length > 0 && excludedPaths.some((ex) => isSameOrWithin(ex, path))
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY)
@@ -320,6 +324,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     const id = physicalId(info, path)
     const duplicate = seen.has(id)
     if (!duplicate) seen.add(id)
+    const protectedRoot = protectedPath(path)
+    if (protectedRoot) {
+      protectedHits.add(protectedRoot)
+      protectedSkipped += 1
+    }
     return {
       path,
       realPath: path,
@@ -330,7 +339,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       ino: info.ino,
       side,
       duplicate,
-      protected: protectedPath(path)
+      protected: protectedRoot !== null
     }
   }
   // realpath 只在實際需要讀取內容時才解析，避免掃描時對每個檔案多做一次系統呼叫
@@ -825,7 +834,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       excludedSources,
       groups,
       skipped,
-      protectedSkipped: 0,
+      protectedSkipped,
+      protectedPaths: [...protectedHits],
       files: files.length,
       folders: folders.length,
       cacheHits,
