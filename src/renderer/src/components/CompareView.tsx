@@ -972,6 +972,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           <ResultTree
             root={resultTree}
             expanded={expanded}
+            rootLabel={sourceLabel && targetLabel ? `${sourceLabel} ↔ ${targetLabel}` : sourceLabel || targetLabel || undefined}
             onToggleExpand={(key) => setExpanded((current) => ({ ...current, [key]: !current[key] }))}
             isChecked={(leaf) => selected.includes(leaf.item.item.path)}
             isDisabled={(leaf) => keeps[leaf.item.group.id] === leaf.item.item.path}

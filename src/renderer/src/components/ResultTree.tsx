@@ -16,6 +16,8 @@ interface Props<T> {
   onToggleLeaves: (leaves: ResultTreeLeaf<T>[], checked: boolean) => void
   renderLeafInfo?: (leaf: ResultTreeLeaf<T>) => ReactNode
   renderLeafActions?: (leaf: ResultTreeLeaf<T>) => ReactNode
+  /** 可選：在樹頂端顯示一個掃描根路徑的錨點列，讓使用者知道整棵樹掛在哪裡 */
+  rootLabel?: string
 }
 
 /** 比對結果的通用樹狀勾選清單：資料夾連動子項目，並顯示半勾狀態 */
@@ -28,7 +30,8 @@ export function ResultTree<T>({
   isDisabled,
   onToggleLeaves,
   renderLeafInfo,
-  renderLeafActions
+  renderLeafActions,
+  rootLabel
 }: Props<T>): ReactElement {
   const { t } = useI18n()
 
@@ -98,6 +101,13 @@ export function ResultTree<T>({
 
   return (
     <div className="result-tree">
+      {rootLabel ? (
+        <div className="result-tree-root" title={rootLabel}>
+          <Icon name="folder" />
+          <span className="result-tree-name">{rootLabel}</span>
+          <span className="result-tree-info">{t('resultTreeScanRoot')}</span>
+        </div>
+      ) : null}
       {root.folders.map((folder) => renderFolder(folder, 0))}
       {root.leaves.map((leaf) => renderLeaf(leaf, 0))}
     </div>

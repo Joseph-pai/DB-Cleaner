@@ -137,11 +137,41 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
 
   const groups = useMemo(() => result?.groups ?? [], [result])
   const visibleGroups = useMemo(() => filterQuickCleanGroups(groups, kindFilter), [groups, kindFilter])
+  /**
+   * 每組真正拿來當保留份的路徑：
+   * - 手動指定的 keeps 優先；
+   * - 沒指定時，自動取"該組中未被勾選清理的那一份"；
+   * - 全部都被勾選時，保底取 items[0]（validation 會再攔，確保至少保留一份）。
+   */
+  const effectiveKeeps = useMemo(() => {
+    const next: Record<string, string> = {}
+    // 先算一次臨時 selected，用來推斷哪些 item 被勾選清理
+    const provisionalKeeps: Record<string, string> = {}
+    for (const group of groups) {
+      provisionalKeeps[group.id] = keeps[group.id] ?? group.items[0]?.path ?? ''
+    }
+    const provisionalSelected = new Set(quickCleanSelectedPaths(groups, selectedGroups, provisionalKeeps))
+    for (const group of groups) {
+      const manual = keeps[group.id]
+      if (manual && group.items.some((item) => item.path === manual)) {
+        next[group.id] = manual
+        continue
+      }
+      // 取未被勾選清理的第一個 item
+      const kept = group.items.find((item) => !provisionalSelected.has(item.path))
+      next[group.id] = kept?.path ?? group.items[0]?.path ?? ''
+    }
+    return next
+  }, [groups, keeps, selectedGroups])
   const selected = useMemo(
-    () => quickCleanSelectedPaths(groups, selectedGroups, keeps),
-    [groups, selectedGroups, keeps]
+    () => quickCleanSelectedPaths(groups, selectedGroups, effectiveKeeps),
+    [groups, selectedGroups, effectiveKeeps]
   )
-  const validation = useMemo(() => validateCompareSelection(groups, keeps, selected), [groups, keeps, selected])
+  /**
+   * 使用者體驗：勾選項 = 要清理，未勾選項 = 自動保留。
+   * 只有「同一 group 全部副本都被勾選清理」時才報錯（必須至少保留一份）。
+   */
+  const validation = useMemo(() => validateCompareSelection(groups, effectiveKeeps, selected), [groups, effectiveKeeps, selected])
   const allSelected = visibleGroups.length > 0 && visibleGroups.every((group) => selectedGroups.includes(group.id))
   const resultTree = useMemo(() => {
     const entries = visibleGroups.flatMap((group) =>
@@ -158,7 +188,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const treeFolderKeys = useMemo(() => collectResultTreeFolderKeys(resultTree), [resultTree])
   const allExpanded = treeFolderKeys.every((key) => expanded[key] ?? true)
   const isLeafChecked = (leaf: ResultTreeLeaf<QuickCleanLeaf>): boolean =>
-    selectedGroups.includes(leaf.item.group.id) && keeps[leaf.item.group.id] !== leaf.item.item.path
+    selectedGroups.includes(leaf.item.group.id) && effectiveKeeps[leaf.item.group.id] !== leaf.item.item.path
   /**
    * 勾選＝納入清理；取消勾選＝設為保留。
    * 每組只能保留一份：取消勾選時最後一個未勾選項目成為保留，
@@ -297,7 +327,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
       ...results.filter((item) => item.status === 'success').map((item) => item.source)
     ]
     const attempted = operationGroupsRef.current
-    const update = updateQuickCleanGroupsAfterOperation(groups, attempted, keeps, successful)
+    const update = updateQuickCleanGroupsAfterOperation(groups, attempted, effectiveKeeps, successful)
     const completed = new Set(update.completedGroupIds)
     const attemptedSet = new Set(attempted)
     const prefix = operationNoticePrefixRef.current
@@ -329,7 +359,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     setOperation({
       type: 'delete',
       entries: items.map(quickCleanFileEntry),
-      guard: buildQuickCleanGuard(groups, keeps, paths, folderHashes),
+      guard: buildQuickCleanGuard(groups, effectiveKeeps, paths, folderHashes),
       ignored: {}
     })
   }
@@ -350,7 +380,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
 
   const compareGroupContent = async (groupId: string) => {
     const group = groups.find((g) => g.id === groupId)
-    const keepPath = keeps[groupId]
+    const keepPath = effectiveKeeps[groupId]
     if (!group || !keepPath) return
 
     // 已有缓存直接展示
@@ -385,6 +415,24 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     }
   }
 
+  /** 對目前已勾選清理的項目進行深度比對，跨群組時逐組開啟。 */
+  const compareSelectedContent = async () => {
+    if (validation.selectedItems.length < 2) return
+    // 把已勾選清理項目按 group 分組
+    const grouped = new Map<string, CompareItem[]>()
+    for (const item of validation.selectedItems) {
+      const group = groups.find((g) => g.items.some((entry) => entry.path === item.path))
+      if (!group) continue
+      const list = grouped.get(group.id) ?? []
+      list.push(item)
+      grouped.set(group.id, list)
+    }
+    if (grouped.size === 0) return
+    const [firstGroupId] = grouped.keys()
+    // 先開啟第一組；後續組由使用者從 QuickFolderDifferenceDialog 關閉後再點擊或由上一個 dialog 的「下一组」按钮处理。
+    await compareGroupContent(firstGroupId)
+  }
+
   const confirmDifferences = async (
     actions: Record<string, QuickFolderDifferenceAction>,
     destination: string
@@ -415,7 +463,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     // 找出当前群组对应的待删项
     const currentGroup = activeCompareGroup ? groups.find((g) => g.id === activeCompareGroup) : undefined
     const currentItems = currentGroup
-      ? currentGroup.items.filter((item) => item.path !== keeps[currentGroup.id] && handled.has(item.path))
+      ? currentGroup.items.filter((item) => item.path !== effectiveKeeps[currentGroup.id] && handled.has(item.path))
       : validation.selectedItems.filter((item) => handled.has(item.path))
 
     if (currentItems.length === 0) {
@@ -439,7 +487,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
       entries: currentItems.map(quickCleanFileEntry),
       guard: buildQuickCleanGuard(
         activeCompareGroup ? [currentGroup!] : groups,
-        keeps,
+        effectiveKeeps,
         currentItems.map((item) => item.path),
         applied.folderHashes
       ),
@@ -597,6 +645,16 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
                   </button>
                   <span className="badge gray">{t('quickGroupsSelected', { count: selectedGroups.length })}</span>
+                  <button
+                    className="btn small"
+                    disabled={analyzing || validation.selectedItems.length < 2}
+                    onClick={() => void compareSelectedContent()}
+                    title={t('quickCompareSelectedHint')}
+                  >
+                    <Icon name="search" className="sm" />
+                    {t('quickCompareSelected')}
+                    {validation.selectedItems.length >= 2 ? ` (${validation.selectedItems.length})` : ''}
+                  </button>
                 </div>
               ) : null}
               {groups.length > 0 ? <div className="keep-hint">{t('quickKeepHint')}</div> : null}
@@ -618,6 +676,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     root={resultTree}
                     expanded={expanded}
                     defaultExpanded
+                    rootLabel={root || undefined}
                     onToggleExpand={(key) =>
                       setExpanded((current) => ({ ...current, [key]: !(current[key] ?? true) }))
                     }
@@ -627,7 +686,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     renderLeafInfo={(leaf) => {
                       const { group, item } = leaf.item
                       const groupSelected = selectedGroups.includes(group.id)
-                      const isKeep = keeps[group.id] === item.path
+                      const isKeep = effectiveKeeps[group.id] === item.path
                       const external = isExternalPath(devices, item.path)
                       const invalid = groupSelected && validation.invalidGroups.includes(group.id)
                       return (
@@ -660,7 +719,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     renderLeafActions={(leaf) => {
                       const { group, item } = leaf.item
                       if (group.kind !== 'folder' || !selectedGroups.includes(group.id)) return null
-                      if (keeps[group.id] !== item.path) return null
+                      if (effectiveKeeps[group.id] !== item.path) return null
                       const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
                       return (
                         <button
@@ -685,7 +744,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                   <span>{t('comparePendingClean')} <strong>{validation.selectedItems.length}</strong> {t('compareUnitItems')}</span>
                   <span>{t('compareReclaim')} <strong>{formatBytes(validation.selectedBytes)}</strong></span>
                   <span className={validation.valid ? 'selection-valid' : 'selection-warning'}>
-                    {validation.valid ? t('compareKeepValid') : selectedGroups.length === 0 ? t('quickSelectGroupsHint') : t('quickKeepRequired')}
+                    {validation.valid
+                      ? t('compareKeepValid')
+                      : selectedGroups.length === 0
+                        ? t('quickSelectGroupsHint')
+                        : validation.errors.some((msg) => msg.includes('至少保留一份'))
+                          ? t('quickKeepAtLeastOne')
+                          : t('quickKeepRequired')}
                   </span>
                   <span className="toolbar-spacer" />
                   <button className="btn danger" disabled={!validation.valid || analyzing} onClick={() => void openCleanup()}>
