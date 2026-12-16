@@ -1,5 +1,6 @@
 import { isLocale, type Locale } from './i18n'
 import { MAX_CUSTOM_TYPES, normalizeExtension } from './file-kind'
+import { DEFAULT_SAFETY_CONFIG, sanitizeSafetyConfig, type SafetyConfig } from './safety'
 
 export interface AppSettings {
   /** 隔離區保留天數，到期後自動清除 */
@@ -16,6 +17,8 @@ export interface AppSettings {
   protectedPaths: string[]
   /** 使用者手動解除的系統保護路徑（含其子項） */
   systemProtectionExempt: string[]
+  /** 安全分三組的比對條件設定 */
+  safety: SafetyConfig
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -25,7 +28,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: 'zh-TW',
   customFileTypes: [],
   protectedPaths: [],
-  systemProtectionExempt: []
+  systemProtectionExempt: [],
+  safety: DEFAULT_SAFETY_CONFIG
 }
 
 /** 保護清單最多保留的路徑數量 */
@@ -59,7 +63,8 @@ export function sanitizeSettings(input: Partial<AppSettings> | null | undefined)
     language: isLocale(input?.language) ? input.language : DEFAULT_SETTINGS.language,
     customFileTypes: sanitizeCustomTypes(input?.customFileTypes),
     protectedPaths: sanitizeProtectedPaths(input?.protectedPaths),
-    systemProtectionExempt: sanitizeProtectedPaths(input?.systemProtectionExempt)
+    systemProtectionExempt: sanitizeProtectedPaths(input?.systemProtectionExempt),
+    safety: sanitizeSafetyConfig(input?.safety)
   }
 }
 

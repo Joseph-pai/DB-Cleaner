@@ -197,6 +197,12 @@ export interface DeleteRequest {
 
 export type ComparePhase = 'scan' | 'quick' | 'hash' | 'folders'
 
+/** 比對深度：none 只比名稱、quick 加前後 64KB 指紋、full 另算完整 SHA-256 */
+export type CompareContentMode = 'none' | 'quick' | 'full'
+
+/** 群組實際使用的分組依據 */
+export type CompareHashKind = 'name' | 'quick' | 'sha'
+
 export interface CompareRequest {
   sources: string[]
   /** 來源側根路徑；未提供時視為與 sources 相同 */
@@ -215,12 +221,16 @@ export interface CompareRequest {
   sameFolderName: boolean
   /** 是否計算完整 SHA-256 內容雜湊；false 時快速模式僅以 64KB 指紋 + 名稱 + 修改日期 + 大小分組 */
   hashContent?: boolean
+  /** 比對深度；提供時優先於 hashContent */
+  contentMode?: CompareContentMode
 }
 
 export interface QuickCleanRequest {
   root: string
   includeHidden: boolean
   hashContent: boolean
+  /** 比對深度；提供時優先於 hashContent */
+  contentMode?: CompareContentMode
   exclusions: string[]
 }
 
@@ -371,6 +381,8 @@ export interface CompareGroup {
   hash: string
   size: number
   nameDiffers: boolean
+  /** 分組依據：名稱／指紋／完整 SHA-256 */
+  hashKind?: CompareHashKind
   /** 結果清單中的可清理項目 */
   items: CompareItem[]
   /** 僅供深度驗證的來源／受保護對照項目，不參與清理選擇 */

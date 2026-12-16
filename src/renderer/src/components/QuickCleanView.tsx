@@ -36,6 +36,8 @@ import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 import { ResultTree } from './ResultTree'
 import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
+import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
+import { classifyGroup, contentModeFor, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -59,7 +61,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const saveSettings = useAppStore((state) => state.saveSettings)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [root, setRoot] = useState('')
+  /** 完整 SHA-256 模式：只有這個模式才可能落在第一組（絕對安全） */
   const [detailed, setDetailed] = useState(false)
+  /** 比對深度由安全分組條件決定：有指紋條件就讀首尾 64KB，勾選完整模式才算 SHA-256 */
+  const contentMode = useMemo(
+    () => contentModeFor(settings.safety, { file: true, folder: true }, detailed),
+    [settings.safety, detailed]
+  )
   const [resultDetailed, setResultDetailed] = useState(false)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
   const [progress, setProgress] = useState<CompareProgress | null>(null)
@@ -78,6 +86,10 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [groupAnalyzing, setGroupAnalyzing] = useState<Record<string, boolean>>({})
   const [scanIssue, setScanIssue] = useState<ScanIssue | null>(null)
   const [resolvingIssue, setResolvingIssue] = useState(false)
+  /** 第三組項目待確認的清理數量 */
+  const [tier3Pending, setTier3Pending] = useState<{ count: number } | null>(null)
+  /** 清理前正在補算完整 SHA-256 */
+  const [upgrading, setUpgrading] = useState(false)
   /** 樹狀結果的資料夾展開狀態；未設定時預設展開 */
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const operationGroupsRef = useRef<string[]>([])
@@ -85,7 +97,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const operationNoticePrefixRef = useRef('')
   const jobRef = useRef<string | null>(null)
   const pendingCancelRef = useRef(false)
-  const detailedRef = useRef(detailed)
+  const detailedRef = useRef(contentMode === 'full')
   const { t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
@@ -136,6 +148,12 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   }, [])
 
   const groups = useMemo(() => result?.groups ?? [], [result])
+  /** 每個群組的安全分組：1 = 絕對安全、2 = 基本安全、3 = 部分吻合 */
+  const tierOf = useMemo(() => {
+    const map: Record<string, SafetyTier> = {}
+    for (const group of groups) map[group.id] = classifyGroup(group, settings.safety).tier
+    return map
+  }, [groups, settings.safety])
   const visibleGroups = useMemo(() => filterQuickCleanGroups(groups, kindFilter), [groups, kindFilter])
   /**
    * 每組真正拿來當保留份的路徑：
@@ -274,13 +292,14 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     setAnalyzing(false)
     setScanIssue(null)
     pendingCancelRef.current = false
-    detailedRef.current = detailed
+    detailedRef.current = contentMode === 'full'
     jobRef.current = null
     try {
       const jobId = await window.api.startQuickClean({
         root,
         includeHidden,
-        hashContent: detailed,
+        hashContent: contentMode === 'full',
+        contentMode,
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : []
       })
       jobRef.current = jobId
@@ -375,6 +394,53 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
 
   const openCleanup = async () => {
     if (!validation.valid) return
+    // 第三組（僅部分條件吻合）要先額外確認
+    const tier3Count = validation.selectedItems.filter((item) => {
+      const group = groups.find((entry) => entry.items.some((row) => row.path === item.path))
+      return group ? (tierOf[group.id] ?? 3) === 3 : false
+    }).length
+    if (tier3Count > 0) {
+      setTier3Pending({ count: tier3Count })
+      return
+    }
+    await runCleanup()
+  }
+
+  /** 第二組項目清除前補算完整 SHA-256；內容不一致就中止 */
+  const upgradeTier2 = async (): Promise<boolean> => {
+    const targets = groups
+      .filter(
+        (group) =>
+          (tierOf[group.id] ?? 3) === 2 &&
+          group.hashKind !== 'sha' &&
+          group.items.some((item) => selected.includes(item.path))
+      )
+      .map((group) => ({
+        id: group.id,
+        kind: group.kind,
+        paths: [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
+      }))
+    if (targets.length === 0) return true
+    setUpgrading(true)
+    try {
+      const results = await window.api.verifyCompare(targets)
+      const failed = results.find((result) => !result.identical)
+      if (failed) {
+        const name = groups.find((group) => group.id === failed.id)?.items[0]?.name ?? ''
+        setError(t('safetyShaUpgradeFailed', { name }))
+        return false
+      }
+      return true
+    } catch (cause) {
+      setError((cause as Error).message)
+      return false
+    } finally {
+      setUpgrading(false)
+    }
+  }
+
+  const runCleanup = async () => {
+    if (!(await upgradeTier2())) return
     openDeleteOperation(validation.selectedItems, selected, {})
   }
 
@@ -524,7 +590,6 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
             <input type="checkbox" checked={detailed} disabled={status === 'running'} onChange={(event) => setDetailed(event.target.checked)} />
             {t('quickDetailed')}
           </label>
-          <span className="empty-hint">{t('quickDetailedHint')}</span>
           <span className="toolbar-spacer" />
           {status === 'running' ? (
             <button className="btn" onClick={() => {
@@ -535,6 +600,12 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
             <button className="btn primary" disabled={!root} onClick={() => void requestScan()}><Icon name="scan" className="sm" />{t('quickStart')}</button>
           )}
         </div>
+        <TierPanel
+          config={settings.safety}
+          targets={{ file: true, folder: true }}
+          disabled={status === 'running'}
+          onChange={(next) => void saveSettings({ safety: next })}
+        />
       </div>
 
       {error ? <div className="notice error quick-notice">{error}</div> : null}
@@ -691,6 +762,9 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                       const invalid = groupSelected && validation.invalidGroups.includes(group.id)
                       return (
                         <>
+                          <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
+                            {t(tierNameKey(tierOf[group.id] ?? 3))}
+                          </span>
                           <span className="badge gray">{t('compareCopies', { count: group.items.length })}</span>
                           {groupSelected ? (
                             <span className={`badge ${isKeep ? 'green' : 'red'}`}>
@@ -769,6 +843,17 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
           busy={resolvingIssue}
           onResolve={() => void resolveScanIssue()}
           onCancel={() => setScanIssue(null)}
+        />
+      ) : null}
+      {tier3Pending ? (
+        <TierConfirmDialog
+          count={tier3Pending.count}
+          busy={upgrading}
+          onCancel={() => setTier3Pending(null)}
+          onConfirm={() => {
+            setTier3Pending(null)
+            void runCleanup()
+          }}
         />
       ) : null}
       {differenceAnalysis ? (

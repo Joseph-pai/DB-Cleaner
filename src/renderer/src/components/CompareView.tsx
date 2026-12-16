@@ -52,6 +52,8 @@ import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { ExtraContentDialog } from './ExtraContentDialog'
 import { SameNameComparePanel } from './SameNameComparePanel'
+import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
+import { classifyGroup, contentModeFor, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -128,6 +130,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const cwd = useAppStore((state) => state.cwd)
   const devices = useAppStore((state) => state.devices)
   const useDefaultExclusions = useAppStore((state) => state.settings.useDefaultExclusions)
+  const safetyConfig = useAppStore((state) => state.settings.safety)
   const customTypes = useAppStore((state) => state.settings.customFileTypes)
   const saveSettings = useAppStore((state) => state.saveSettings)
   const compareRequest = useAppStore((state) => state.compareRequest)
@@ -144,8 +147,21 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const sameFolderName = true
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
-  /** 詳細比對（產生清單時就計算指紋＋SHA-256）vs 默認比對（只用名稱＋修改時間產生清單） */
-  const [hashContent, setHashContent] = useState(false)
+  /** 完整 SHA-256 模式：只有這個模式才可能落在第一組（絕對安全） */
+  const [detailed, setDetailed] = useState(false)
+  /** 依使用者勾選的範圍減少條件：只選檔案就只顯示 13 項、只選資料夾就只顯示 19 項 */
+  const safetyTargets = useMemo(() => {
+    const includes = [...sourceSelection.includes, ...targetSelection.includes]
+    const hasFile = includes.some((item) => !item.isDirectory)
+    const hasFolder = includes.some((item) => item.isDirectory)
+    if (!hasFile && !hasFolder) return { file: true, folder: true }
+    return { file: hasFile, folder: hasFolder }
+  }, [sourceSelection, targetSelection])
+  /** 比對深度由安全分組條件決定：有指紋條件就讀首尾 64KB，勾選完整模式才算 SHA-256 */
+  const contentMode = useMemo(
+    () => contentModeFor(safetyConfig, safetyTargets, detailed),
+    [safetyConfig, safetyTargets, detailed]
+  )
   /** 同名資料夾比對：預設模式，只列目標側同名項目，可展開逐項勾選 */
   const [sameNameMode, setSameNameMode] = useState(true)
   const [sameNameStatus, setSameNameStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle')
@@ -171,6 +187,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [scanReference, setScanReference] = useState<string | null>(null)
   const [operation, setOperation] = useState<OperationDialogRequest | null>(null)
   const [extraDialog, setExtraDialog] = useState<CompareItem[] | null>(null)
+  /** 第三組項目待確認的操作 */
+  const [tier3Pending, setTier3Pending] = useState<{ type: 'move' | 'delete'; count: number } | null>(null)
+  /** 刪除前正在補算完整 SHA-256 */
+  const [upgrading, setUpgrading] = useState(false)
   const [resultsOpen, setResultsOpen] = useState(false)
   /** 使用者按下驗證後才產生的深度比對結果 */
   const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
@@ -279,6 +299,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   }, [sourceSelection, targetSelection])
 
   const groups = useMemo(() => result?.groups ?? [], [result])
+  /** 每個群組的安全分組：1 = 絕對安全、2 = 基本安全、3 = 部分吻合 */
+  const tierOf = useMemo(() => {
+    const map: Record<string, SafetyTier> = {}
+    for (const group of groups) map[group.id] = classifyGroup(group, safetyConfig).tier
+    return map
+  }, [groups, safetyConfig])
   /** 結果頁顯示的來源／目標名稱（完整路徑放在 title） */
   const sourceLabel = (result?.sourceRoots ?? []).map(humanPathName).join(' / ')
   const targetLabel = (result?.targetRoots ?? []).map(humanPathName).join(' / ')
@@ -518,7 +544,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         includeFolders,
         maxDepth,
         sameFolderName,
-        hashContent
+        contentMode
       })
       jobRef.current = jobId
       if (pendingCancelRef.current) {
@@ -601,8 +627,46 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     )
   }, [compareRequest])
 
-  const openOperation = (type: 'move' | 'delete') => {
-    if (!validation.valid) return
+  /** 第二組項目在刪除前補算完整 SHA-256；內容不一致就中止整個操作 */
+  const upgradeTier2 = async (): Promise<boolean> => {
+    const targets = groups
+      .filter(
+        (group) =>
+          (tierOf[group.id] ?? 3) === 2 &&
+          group.hashKind !== 'sha' &&
+          group.items.some((item) => selected.includes(item.path))
+      )
+      .map((group) => ({
+        id: group.id,
+        kind: group.kind,
+        paths: [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
+      }))
+    if (targets.length === 0) return true
+    setUpgrading(true)
+    try {
+      const results = await window.api.verifyCompare(targets)
+      setVerified((current) => {
+        const next = { ...current }
+        for (const result of results) next[result.id] = { identical: result.identical, message: result.message }
+        return next
+      })
+      const failed = results.find((result) => !result.identical)
+      if (failed) {
+        const name = groups.find((group) => group.id === failed.id)?.items[0]?.name ?? ''
+        setError(t('safetyShaUpgradeFailed', { name }))
+        return false
+      }
+      return true
+    } catch (cause) {
+      setError((cause as Error).message)
+      return false
+    } finally {
+      setUpgrading(false)
+    }
+  }
+
+  const performOperation = async (type: 'move' | 'delete') => {
+    if (type === 'delete' && !(await upgradeTier2())) return
     // 刪除含額外內容的資料夾時，先讓使用者決定保留／刪除／搬移
     if (type === 'delete') {
       const withExtra = validation.selectedItems.filter(hasExtraContent)
@@ -622,6 +686,20 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       guard: buildOperationGuard(groups, keeps, selected),
       ignored
     })
+  }
+
+  const openOperation = (type: 'move' | 'delete') => {
+    if (!validation.valid) return
+    // 第三組（僅部分條件吻合）勾選後要先額外確認
+    const tier3Count = validation.selectedItems.filter((item) => {
+      const group = groups.find((entry) => entry.items.some((row) => row.path === item.path))
+      return group ? (tierOf[group.id] ?? 3) === 3 : false
+    }).length
+    if (tier3Count > 0) {
+      setTier3Pending({ type, count: tier3Count })
+      return
+    }
+    void performOperation(type)
   }
 
   const confirmExtra = async (actions: Record<string, ExtraContentAction>, destination: string) => {
@@ -704,11 +782,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         <div className="setup-label">{t('compareOptionsLabel')}</div>
         <div className="compare-options">
           <span className="compare-mode">
-            <label><input type="radio" name="compareMode" checked={!hashContent && !sameNameMode} onChange={() => { setHashContent(false); setSameNameMode(false) }} />{t('compareModeQuick')}</label>
-            <label><input type="radio" name="compareMode" checked={hashContent && !sameNameMode} onChange={() => { setHashContent(true); setSameNameMode(false) }} />{t('compareModeFull')}</label>
-            <label><input type="radio" name="compareMode" checked={sameNameMode} onChange={() => { setSameNameMode(true); setHashContent(false) }} />{t('compareSameNameMode')}</label>
+            <label><input type="checkbox" checked={sameNameMode} onChange={(event) => setSameNameMode(event.target.checked)} />{t('compareSameNameMode')}</label>
           </span>
           <label><input type="checkbox" checked={includeHidden} onChange={(event) => setIncludeHidden(event.target.checked)} />{t('compareIncludeHidden')}</label>
+          <label title={t('compareVerifyHint')}>
+            <input type="checkbox" checked={detailed} onChange={(event) => setDetailed(event.target.checked)} />{t('compareModeFull')}
+          </label>
           <select
             className="compact-select"
             value={maxDepth === null ? 'all' : String(maxDepth)}
@@ -740,6 +819,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             </button>
           ) : null}
         </div>
+        <TierPanel
+          config={safetyConfig}
+          targets={safetyTargets}
+          disabled={status === 'running'}
+          onChange={(next) => void saveSettings({ safety: next })}
+        />
       </div>
 
       {notice ? <div className="notice">{notice}</div> : null}
@@ -992,6 +1077,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   : ''
               return (
                 <>
+                  <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
+                    {t(tierNameKey(tierOf[group.id] ?? 3))}
+                  </span>
                   <span className="badge gray">{t('compareGroupTitle', { index: index + 1 })}</span>
                   <span className="badge gray">{t('compareCopies', { count: group.items.length })}</span>
                   <span className={`badge ${item.side === 'source' ? 'blue' : 'green'}`}>
@@ -1130,6 +1218,19 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           folders={extraDialog}
           onCancel={() => setExtraDialog(null)}
           onConfirm={confirmExtra}
+        />
+      ) : null}
+
+      {tier3Pending ? (
+        <TierConfirmDialog
+          count={tier3Pending.count}
+          busy={upgrading}
+          onCancel={() => setTier3Pending(null)}
+          onConfirm={() => {
+            const type = tier3Pending.type
+            setTier3Pending(null)
+            void performOperation(type)
+          }}
         />
       ) : null}
 

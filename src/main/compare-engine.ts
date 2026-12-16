@@ -3,7 +3,9 @@ import { createReadStream } from 'node:fs'
 import { mkdir, open, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import type {
+  CompareContentMode,
   CompareGroup,
+  CompareHashKind,
   CompareItem,
   CompareMember,
   ComparePhase,
@@ -218,7 +220,8 @@ function addGroup(
   /** 群組原始份數（過濾後 items 可能變少，仍以原始份數判斷是否為重複群組） */
   total = items.length,
   /** 僅供驗證的來源／受保護對照項目 */
-  referenceItems: CompareItem[] = []
+  referenceItems: CompareItem[] = [],
+  hashKind: CompareHashKind = 'sha'
 ): void {
   if (items.length < 1 || total < 2) return
   const sorted = [...items].sort((a, b) => a.path.localeCompare(b.path))
@@ -226,6 +229,7 @@ function addGroup(
     id: `${kind}:${hash}:${groups.length}`,
     kind,
     hash,
+    hashKind,
     size: sorted[0].size,
     nameDiffers: new Set(sorted.map((item) => item.name)).size > 1,
     items: sorted,
@@ -280,7 +284,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const includeFolders = options.includeFolders ?? true
   const maxDepth = options.maxDepth === undefined ? null : options.maxDepth
   /** 是否計算完整 SHA-256 內容雜湊；false 時僅以 64KB 指紋 + 大小 + 名稱 + 修改日期分組 */
-  const hashContent = options.hashContent ?? true
+  const contentMode: CompareContentMode =
+    options.contentMode ?? (options.hashContent === false ? 'none' : 'full')
+  const hashContent = contentMode !== 'none'
   const sameFolderName = options.sameFolderName ?? true
   const exclusions = options.exclusions ?? DEFAULT_EXCLUSIONS
   const excludedPaths = options.excludedPaths ?? []
@@ -531,7 +537,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         (group) => group.length > 1 && (!requireCrossSide || hasBothSides(group))
       )
 
-      if (hashContent) {
+      if (contentMode === 'full') {
         phase = 'hash'
         processed = 0
         total = fullCandidates.reduce((sum, group) => sum + group.length, 0)
@@ -566,7 +572,30 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             matches[0].hash,
             shown,
             matches.length,
-            allItems.filter((item) => !visibleItem(item))
+            allItems.filter((item) => !visibleItem(item)),
+            'sha'
+          )
+        }
+      } else if (contentMode === 'quick') {
+        // 指紋模式：只讀首尾 64KB，足以判定「基本安全」
+        for (const [key, group] of quickGroups) {
+          if (requireCrossSide && !hasBothSides(group)) continue
+          const quick = key.split('\0')[1] ?? ''
+          const allItems = group.map((item) => ({
+            ...item,
+            isDirectory: false,
+            members: [{ relativePath: item.name, size: item.size, hash: quick, physicalId: item.physicalId }]
+          }))
+          const shown = allItems.filter((item) => visibleItem(item))
+          if (shown.length === 0) continue
+          addGroup(
+            groups,
+            'file',
+            `quick:${quick}`,
+            shown,
+            group.length,
+            allItems.filter((item) => !visibleItem(item)),
+            'quick'
           )
         }
       } else {
@@ -586,7 +615,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             `name:${group[0].name.toLowerCase()}`,
             shown,
             group.length,
-            allItems.filter((item) => !visibleItem(item))
+            allItems.filter((item) => !visibleItem(item)),
+            'name'
           )
         }
       }
@@ -637,7 +667,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           continue
         }
         let key: string
-        if (hashContent) {
+        if (contentMode !== 'none') {
           const signature = createHash('sha256')
           for (const member of members) signature.update(`${member.path.slice(prefix.length)}\0${member.size}\n`)
           key = `${sameFolderName ? folder.name : ''}\0${signature.digest('hex')}`
@@ -660,7 +690,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
 
       // 同一實體檔案可能同時屬於多個資料夾，先去重再計算，並以檔案為單位回報進度
       const uniqueMembers = new Map<string, Candidate>()
-      for (const entries of hashContent ? candidates : []) {
+      for (const entries of contentMode !== 'none' ? candidates : []) {
         for (const { members } of entries) {
           for (const member of members) {
             if (!uniqueMembers.has(member.physicalId)) uniqueMembers.set(member.physicalId, member)
@@ -675,7 +705,10 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       await mapLimit([...uniqueMembers.values()], concurrency, async (member) => {
         checkCancel()
         try {
-          memberHashes.set(member.physicalId, await ensureFull(member))
+          memberHashes.set(
+            member.physicalId,
+            contentMode === 'full' ? await ensureFull(member) : await ensureQuick(member)
+          )
         } catch (error) {
           if (error instanceof CompareCancelledError) throw error
           unreadableMembers.add(member.physicalId)
@@ -687,7 +720,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       report('', true)
 
       const folderGroups = new Map<string, { hash: string; items: CompareItem[] }>()
-      for (const entries of hashContent ? candidates : []) {
+      for (const entries of contentMode !== 'none' ? candidates : []) {
         for (const { folder, members } of entries) {
           checkCancel()
           // 有成員讀取失敗的資料夾不納入比對，避免誤判為重複
@@ -709,7 +742,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           folderGroups.set(key, matches)
         }
       }
-      if (!hashContent) {
+      if (contentMode === 'none') {
         // 默認模式：直接以「名稱＋修改時間（秒）」分組，不讀取成員內容
         for (const entries of candidates) {
           for (const { folder, members } of entries) {
@@ -828,7 +861,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           matches.hash,
           shown,
           matches.items.length,
-          matches.items.filter((item) => !visibleItem(item))
+          matches.items.filter((item) => !visibleItem(item)),
+          contentMode === 'full' ? 'sha' : contentMode === 'quick' ? 'quick' : 'name'
         )
       }
     }

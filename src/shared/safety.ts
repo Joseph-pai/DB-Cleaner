@@ -1,0 +1,296 @@
+import type { CompareContentMode, CompareGroup } from './types'
+import type { TranslationKey } from './i18n'
+
+/** 安全分組：1 = 絕對安全、2 = 基本安全、3 = 部分吻合需再確認 */
+export type SafetyTier = 1 | 2 | 3
+
+export const SAFETY_TIERS: SafetyTier[] = [1, 2, 3]
+
+export type ConditionKey =
+  | 'nameExact'
+  | 'namePartial'
+  | 'parentExact'
+  | 'parentPartial'
+  | 'countEqual'
+  | 'countFewer'
+  | 'countMore'
+  | 'folderSizeEqual'
+  | 'folderBigger'
+  | 'folderSmaller'
+  | 'fileBigger'
+  | 'fileSmaller'
+  | 'dateEqual'
+  | 'dateNewer'
+  | 'dateOlder'
+  | 'quickEqual'
+  | 'quickDiffer'
+  | 'shaEqual'
+  | 'shaDiffer'
+
+/** gate = 判斷條件；decision = 只決定留哪一份；negative = 命中即永不建議刪除 */
+export type ConditionRole = 'gate' | 'decision' | 'negative'
+
+export interface ConditionDef {
+  key: ConditionKey
+  target: 'file' | 'folder'
+  role: ConditionRole
+  labelKey: TranslationKey
+}
+
+const FILE_CONDITIONS: ConditionDef[] = [
+  { key: 'nameExact', target: 'file', role: 'gate', labelKey: 'condNameExact' },
+  { key: 'namePartial', target: 'file', role: 'gate', labelKey: 'condNamePartial' },
+  { key: 'parentExact', target: 'file', role: 'gate', labelKey: 'condParentExact' },
+  { key: 'parentPartial', target: 'file', role: 'gate', labelKey: 'condParentPartial' },
+  { key: 'fileBigger', target: 'file', role: 'decision', labelKey: 'condFileBigger' },
+  { key: 'fileSmaller', target: 'file', role: 'decision', labelKey: 'condFileSmaller' },
+  { key: 'dateEqual', target: 'file', role: 'gate', labelKey: 'condDateEqual' },
+  { key: 'dateNewer', target: 'file', role: 'decision', labelKey: 'condDateNewer' },
+  { key: 'dateOlder', target: 'file', role: 'decision', labelKey: 'condDateOlder' },
+  { key: 'quickEqual', target: 'file', role: 'gate', labelKey: 'condQuickEqual' },
+  { key: 'quickDiffer', target: 'file', role: 'negative', labelKey: 'condQuickDiffer' },
+  { key: 'shaEqual', target: 'file', role: 'gate', labelKey: 'condShaEqual' },
+  { key: 'shaDiffer', target: 'file', role: 'negative', labelKey: 'condShaDiffer' }
+]
+
+const FOLDER_CONDITIONS: ConditionDef[] = [
+  { key: 'nameExact', target: 'folder', role: 'gate', labelKey: 'condNameExact' },
+  { key: 'namePartial', target: 'folder', role: 'gate', labelKey: 'condNamePartial' },
+  { key: 'parentExact', target: 'folder', role: 'gate', labelKey: 'condParentExact' },
+  { key: 'parentPartial', target: 'folder', role: 'gate', labelKey: 'condParentPartial' },
+  { key: 'countEqual', target: 'folder', role: 'gate', labelKey: 'condCountEqual' },
+  { key: 'countFewer', target: 'folder', role: 'decision', labelKey: 'condCountFewer' },
+  { key: 'countMore', target: 'folder', role: 'decision', labelKey: 'condCountMore' },
+  { key: 'folderSizeEqual', target: 'folder', role: 'gate', labelKey: 'condFolderSizeEqual' },
+  { key: 'folderBigger', target: 'folder', role: 'decision', labelKey: 'condFolderBigger' },
+  { key: 'folderSmaller', target: 'folder', role: 'decision', labelKey: 'condFolderSmaller' },
+  { key: 'fileBigger', target: 'folder', role: 'decision', labelKey: 'condFileBigger' },
+  { key: 'fileSmaller', target: 'folder', role: 'decision', labelKey: 'condFileSmaller' },
+  { key: 'dateEqual', target: 'folder', role: 'gate', labelKey: 'condDateEqual' },
+  { key: 'dateNewer', target: 'folder', role: 'decision', labelKey: 'condDateNewer' },
+  { key: 'dateOlder', target: 'folder', role: 'decision', labelKey: 'condDateOlder' },
+  { key: 'quickEqual', target: 'folder', role: 'gate', labelKey: 'condQuickEqual' },
+  { key: 'quickDiffer', target: 'folder', role: 'negative', labelKey: 'condQuickDiffer' },
+  { key: 'shaEqual', target: 'folder', role: 'gate', labelKey: 'condShaEqual' },
+  { key: 'shaDiffer', target: 'folder', role: 'negative', labelKey: 'condShaDiffer' }
+]
+
+export function conditionsFor(target: 'file' | 'folder'): ConditionDef[] {
+  return target === 'file' ? FILE_CONDITIONS : FOLDER_CONDITIONS
+}
+
+export function conditionDef(target: 'file' | 'folder', key: ConditionKey): ConditionDef | undefined {
+  return conditionsFor(target).find((item) => item.key === key)
+}
+
+/** 每一組的可勾選條件；enabled 表示該組是否參與判定（第三組預設關閉） */
+export interface TierRule {
+  enabled: boolean
+  conditions: ConditionKey[]
+}
+
+export interface SafetyConfig {
+  file: TierRule[]
+  folder: TierRule[]
+  /** 上層資料夾名稱要往上比對幾層；0 表示不比對上層名稱 */
+  parentDepth?: number
+}
+
+/** 上層資料夾名稱最多可比較的層數 */
+export const MAX_PARENT_DEPTH = 10
+
+export function clampParentDepth(value: unknown, fallback = 1): number {
+  const depth = Number(value)
+  if (!Number.isFinite(depth)) return fallback
+  return Math.min(MAX_PARENT_DEPTH, Math.max(0, Math.round(depth)))
+}
+
+export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
+  file: [
+    { enabled: true, conditions: ['shaEqual', 'nameExact'] },
+    { enabled: true, conditions: ['quickEqual', 'namePartial', 'parentPartial', 'dateEqual'] },
+    { enabled: false, conditions: ['namePartial', 'parentPartial'] }
+  ],
+  folder: [
+    { enabled: true, conditions: ['shaEqual', 'nameExact'] },
+    // 上層資料夾名稱只作為輔助條件：同名且內容一致的備份資料夾可能放在不同父目錄底下
+    {
+      enabled: true,
+      conditions: ['quickEqual', 'nameExact', 'countEqual', 'folderSizeEqual', 'dateEqual']
+    },
+    { enabled: false, conditions: ['namePartial', 'parentPartial'] }
+  ],
+  parentDepth: 1
+}
+
+const ALL_CONDITION_KEYS = new Set<ConditionKey>([
+  ...FILE_CONDITIONS.map((item) => item.key),
+  ...FOLDER_CONDITIONS.map((item) => item.key)
+])
+
+/** 副本後綴：`(1)`、`_副本`、`-copy`、`拷貝`、尾隨空白等 */
+const COPY_SUFFIX = /([\s_-]*(?:副本|拷貝|拷贝|複製|复制|copy)(?:[\s_-]*\d+)?|[\s_-]*[(（[【]\s*\d+\s*[)）\]】])\s*$/u
+
+function splitExtension(name: string): [string, string] {
+  const index = name.lastIndexOf('.')
+  if (index <= 0 || index === name.length - 1) return [name, '']
+  return [name.slice(0, index), name.slice(index)]
+}
+
+/** 模糊名稱：忽略大小寫與全半角差異，並去掉副本編號與尾隨空白 */
+export function normalizeName(name: string): string {
+  const [rawBase, ext] = splitExtension(name.normalize('NFKC').toLowerCase())
+  let base = rawBase
+  while (COPY_SUFFIX.test(base)) base = base.replace(COPY_SUFFIX, '')
+  base = base.replace(/\s+/g, ' ').trim()
+  return `${base || rawBase.trim()}${ext}`
+}
+
+/** 由近到遠取上層資料夾名稱；depth = 0 時回傳空陣列，層數不足時補空字串 */
+export function ancestorNames(path: string, depth: number): string[] {
+  const levels = clampParentDepth(depth, 0)
+  const names: string[] = []
+  let current = path.replace(/[\\/]+$/, '')
+  for (let level = 0; level < levels; level += 1) {
+    const index = Math.max(current.lastIndexOf('/'), current.lastIndexOf('\\'))
+    if (index <= 0) break
+    current = current.slice(0, index)
+    const parentIndex = Math.max(current.lastIndexOf('/'), current.lastIndexOf('\\'))
+    names.push(current.slice(parentIndex + 1))
+  }
+  while (names.length < levels) names.push('')
+  return names
+}
+
+/** 只取直接上層資料夾名稱（來源與目標路徑不需正規化即可比較） */
+export function parentName(path: string): string {
+  return ancestorNames(path, 1)[0] ?? ''
+}
+
+type Facts = Record<ConditionKey, boolean | null>
+
+function emptyFacts(): Facts {
+  const facts = {} as Facts
+  for (const key of ALL_CONDITION_KEYS) facts[key] = null
+  return facts
+}
+
+function sameValue<T>(values: T[]): boolean {
+  return values.length > 1 && values.every((value) => value === values[0])
+}
+
+/** 把一個重複群組轉成條件比對結果；null 代表該條件不適用 */
+export function groupFacts(group: CompareGroup, parentDepth = 1): Facts {
+  const facts = emptyFacts()
+  const names = group.items.map((item) => item.name)
+  const depth = clampParentDepth(parentDepth)
+  facts.nameExact = !group.nameDiffers
+  facts.namePartial = sameValue(names.map(normalizeName))
+  if (depth === 0) {
+    // 不比對上層名稱：兩個上層條件視為不設限
+    facts.parentExact = true
+    facts.parentPartial = true
+  } else {
+    const ancestors = group.items.map((item) => ancestorNames(item.path, depth))
+    facts.parentExact = sameValue(ancestors.map((names) => names.join('\u0000')))
+    facts.parentPartial = sameValue(ancestors.map((names) => names.map(normalizeName).join('\u0000')))
+  }
+  facts.dateEqual = sameValue(group.items.map((item) => Math.floor(item.mtime / 1000)))
+  const kind = group.hashKind ?? 'name'
+  facts.quickEqual = kind !== 'name'
+  facts.shaEqual = kind === 'sha'
+  facts.quickDiffer = false
+  facts.shaDiffer = false
+  if (group.kind === 'folder') {
+    facts.countEqual = sameValue(group.items.map((item) => item.members.length))
+    facts.folderSizeEqual = sameValue(group.items.map((item) => item.size))
+  }
+  return facts
+}
+
+export interface TierVerdict {
+  tier: SafetyTier
+  /** 命中否定條件：永不建議刪除 */
+  unsafe: boolean
+  /** 實際命中的判斷條件 */
+  matched: ConditionKey[]
+}
+
+function gatesFor(target: 'file' | 'folder', rule: TierRule): ConditionKey[] {
+  return rule.conditions.filter((key) => conditionDef(target, key)?.role === 'gate')
+}
+
+/** 依使用者配置判定群組落在哪一組；第三組為保底 */
+export function classifyGroup(group: CompareGroup, config: SafetyConfig = DEFAULT_SAFETY_CONFIG): TierVerdict {
+  const target = group.kind
+  const rules = config[target] ?? []
+  const facts = groupFacts(group, config.parentDepth)
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index]
+    if (!rule?.enabled) continue
+    const gates = gatesFor(target, rule)
+    if (gates.length === 0) continue
+    if (gates.every((key) => facts[key] === true)) {
+      return { tier: (index + 1) as SafetyTier, unsafe: false, matched: gates }
+    }
+  }
+  const unsafe = rules.some(
+    (rule) =>
+      rule.enabled &&
+      rule.conditions.some((key) => conditionDef(target, key)?.role === 'negative' && facts[key] === true)
+  )
+  return { tier: 3, unsafe, matched: [] }
+}
+
+/** 需要讀到哪一層內容：none 只比名稱、quick 加指紋、full 才算 SHA-256 */
+export function contentModeFor(
+  config: SafetyConfig,
+  targets: { file: boolean; folder: boolean },
+  /** 使用者勾選「完整 SHA-256」時直接算到最深的雜湊 */
+  full = false
+): CompareContentMode {
+  if (full) return 'full'
+  const rules: TierRule[] = []
+  if (targets.file) rules.push(...(config.file ?? []))
+  if (targets.folder) rules.push(...(config.folder ?? []))
+  const enabled = rules.filter((rule) => rule.enabled)
+  if (enabled.some((rule) => rule.conditions.includes('quickEqual'))) return 'quick'
+  return 'none'
+}
+
+export function tierCounts(groups: CompareGroup[], config: SafetyConfig): Record<SafetyTier, number> {
+  const counts: Record<SafetyTier, number> = { 1: 0, 2: 0, 3: 0 }
+  for (const group of groups) counts[classifyGroup(group, config).tier] += 1
+  return counts
+}
+
+const KEY_SET = ALL_CONDITION_KEYS
+
+/** 讀取設定檔時修復任意損壞的三組條件設定 */
+export function sanitizeSafetyConfig(input: unknown): SafetyConfig {
+  const source = (input ?? {}) as { file?: unknown; folder?: unknown; parentDepth?: unknown }
+  const sanitizeRules = (value: unknown, target: 'file' | 'folder'): TierRule[] => {
+    const available = new Set(conditionsFor(target).map((item) => item.key))
+    const list = Array.isArray(value) ? value : []
+    return SAFETY_TIERS.map((tier, index) => {
+      const fallback = DEFAULT_SAFETY_CONFIG[target][index]
+      const raw = list[index] as Partial<TierRule> | undefined
+      if (!raw || typeof raw !== 'object') return { ...fallback, conditions: [...fallback.conditions] }
+      const conditions = Array.isArray(raw.conditions)
+        ? raw.conditions.filter(
+            (key): key is ConditionKey => typeof key === 'string' && KEY_SET.has(key as ConditionKey) && available.has(key as ConditionKey)
+          )
+        : [...fallback.conditions]
+      return {
+        // 第一、二組永遠可用；第三組依使用者設定
+        enabled: tier === 3 ? raw.enabled === true : raw.enabled !== false,
+        conditions: [...new Set(conditions)]
+      }
+    })
+  }
+  return {
+    file: sanitizeRules(source.file, 'file'),
+    folder: sanitizeRules(source.folder, 'folder'),
+    parentDepth: clampParentDepth(source.parentDepth)
+  }
+}
