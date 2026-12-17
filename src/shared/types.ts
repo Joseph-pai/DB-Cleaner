@@ -371,6 +371,8 @@ export interface CompareItem {
   /** 該項目屬於來源側或目標側 */
   side: 'source' | 'target'
   members: CompareMember[]
+  /** 受保護項目：參與比對但不入結果清單 */
+  protected?: boolean
   /** 未納入比對但刪除時會一併移除的檔案數（資料夾） */
   ignoredFiles?: number
   /** 未納入比對但刪除時會一併移除的容量（資料夾） */

@@ -276,9 +276,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const requireCrossSide = targetRoots.length > 0
   const hasBothSides = (items: readonly { side: 'source' | 'target' }[]): boolean =>
     items.some((item) => item.side === 'source') && items.some((item) => item.side === 'target')
-  /** 結果只顯示可清理的目標項目；來源與受保護項目僅作為保留基準，不列入清單 */
-  const visibleItem = (item: { side: 'source' | 'target'; protected?: boolean }): boolean =>
-    !item.protected && (!requireCrossSide || item.side === 'target')
+  /** 結果顯示所有可見的來源與目標項目；只有受保護項目隱藏，留作 reference */
+  const visibleItem = (item: { protected?: boolean }): boolean => !item.protected
   const includeHidden = options.includeHidden ?? false
   const includeFiles = options.includeFiles ?? true
   const includeFolders = options.includeFolders ?? true

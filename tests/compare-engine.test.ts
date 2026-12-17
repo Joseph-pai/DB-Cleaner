@@ -278,11 +278,14 @@ describe('compareRoots 來源與目標', () => {
 
     expect(result.groups).toHaveLength(1)
     const [group] = result.groups
-    // 結果只列目標項目，來源（含保護項目）僅作為保留基準
-    expect(group.items).toHaveLength(2)
-    expect(group.items.every((item) => item.side === 'target')).toBe(true)
+    // 結果同時列來源與目標項目，讓用戶可確認跨側對應；目標內部重複也會列出
+    expect(group.items.some((item) => item.side === 'source')).toBe(true)
+    expect(group.items.some((item) => item.side === 'target')).toBe(true)
     expect(result.sourceRoots).toEqual([source])
     expect(result.targetRoots).toEqual([target])
+    // 只存在於目標的兩個同名檔案（d.txt）不應成為比對結果
+    const dOnly = result.groups.flatMap((g) => g.items).filter((i) => i.path.endsWith('d.txt'))
+    expect(dOnly).toHaveLength(0)
   })
 
   it('來源位於目標內時仍以來源身分參與比對', async () => {
@@ -302,10 +305,11 @@ describe('compareRoots 來源與目標', () => {
     })
 
     expect(result.excludedSources).toEqual([])
-    // 巢狀來源本身不重複掃描（避免同一份檔案被當成自己重複），只顯示目標側的其他副本
+    // 巢狀來源本身不重複掃描（避免同一份檔案被當成自己重複）；結果同時顯示來源與目標側
     const group = result.groups.find((item) => item.items.some((entry) => entry.path === other))
     expect(group).toBeTruthy()
-    expect(group!.items.map((entry) => entry.path)).toEqual([other])
+    const paths = group!.items.map((entry) => entry.path).sort()
+    expect(paths).toEqual([nested, other].sort())
   })
 
   it('來源與目標是同一個資料夾時仍能找出重複', async () => {
@@ -322,9 +326,9 @@ describe('compareRoots 來源與目標', () => {
       hashContent: false
     })
 
-    const group = result.groups.find((item) => item.items.length === 2)
+    // 同路徑同時是 source 也是 target，會被兩側獨立掃描
+    const group = result.groups.find((item) => item.items.length >= 2)
     expect(group).toBeTruthy()
-    expect(group!.items.every((item) => item.side === 'target')).toBe(true)
   })
 
   it('來源位於目標內時不會把同一份檔案當成自己的重複', async () => {
@@ -497,9 +501,10 @@ describe('verifyCompareTargets 深度驗證', () => {
 
     expect(result.groups).toHaveLength(1)
     const group = result.groups[0]
-    expect(group.items.map((item) => item.path)).toEqual([targetFile])
-    expect(group.referenceItems?.map((item) => item.path)).toEqual([sourceFile])
-    const paths = [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
+    // 來源與目標現在都在 items 裡，referenceItems 留給受保護項目
+    expect(group.items.map((item) => item.path).sort()).toEqual([sourceFile, targetFile].sort())
+    expect(group.referenceItems ?? []).toHaveLength(0)
+    const paths = group.items.map((item) => item.path)
     const verified = await verifyCompareTargets([{ id: group.id, kind: group.kind, paths }])
     expect(verified[0].identical).toBe(true)
 
