@@ -261,6 +261,8 @@ export interface QuickFolderDifferenceEntry {
   kind: QuickFolderEntryKind
   reason: QuickFolderDifferenceReason
   size: number | null
+  /** 差異項目的修改時間（毫秒），供清單顯示 */
+  mtime?: number | null
   message?: string
 }
 

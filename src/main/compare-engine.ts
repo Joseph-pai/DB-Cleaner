@@ -223,9 +223,11 @@ function addGroup(
   total = items.length,
   /** 僅供驗證的來源／受保護對照項目 */
   referenceItems: CompareItem[] = [],
-  hashKind: CompareHashKind = 'sha'
+  hashKind: CompareHashKind = 'sha',
+  /** 群組至少要保留幾份可見副本；單側比對需 2 份才有清理意義 */
+  minVisible = 1
 ): void {
-  if (items.length < 1 || total < 2) return
+  if (items.length < minVisible || total < 2) return
   const sorted = [...items].sort((a, b) => a.path.localeCompare(b.path))
   groups.push({
     id: `${kind}:${hash}:${groups.length}`,
@@ -285,6 +287,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   /** 結果只列可清理的目標項目；來源、受保護與超出層數的項目僅作為保留基準，不列入清單 */
   const visibleItem = (item: { side: 'source' | 'target'; protected?: boolean; relParents?: string[] }): boolean =>
     !item.protected && withinDepth(item) && (!requireCrossSide || item.side === 'target')
+  /** 分組前的層數過濾：單側模式全部受限；跨側模式來源端是樣本庫，不受層數限制 */
+  const groupingEligible = (item: Candidate): boolean =>
+    subDepth === 0 || withinDepth(item) || (requireCrossSide && item.side === 'source')
+  /** 群組至少需要的可見副本數：單側模式必須有 2 份以上才談得上清理 */
+  const minVisible = requireCrossSide ? 1 : 2
   const includeHidden = options.includeHidden ?? false
   const includeFiles = options.includeFiles ?? true
   const includeFolders = options.includeFolders ?? true
@@ -499,11 +506,12 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     if (includeFiles) {
       // 第一階段：以「檔名＋大小＋修改日期（秒）」分組，完全不需讀取檔案內容。
       // 只有同組 2 個以上的項目才進入後續深度比對，大幅減少 I/O。
-      let pool = files
+      // 層數限制在分組前生效，避免產生「只剩一份可見」的假群組
+      let pool = files.filter(groupingEligible)
       if (fileRoots.length === 1 && roots.length > 1) {
         const reference = fileRoots[0]
         const referenceName = reference.name.toLowerCase()
-        pool = files.filter(
+        pool = pool.filter(
           (item) =>
             item.physicalId === reference.physicalId ||
             (item.size === reference.size && item.name.toLowerCase() === referenceName)
@@ -584,7 +592,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             shown,
             matches.length,
             allItems.filter((item) => !visibleItem(item)),
-            'sha'
+            'sha',
+            minVisible
           )
         }
       } else if (contentMode === 'quick') {
@@ -606,7 +615,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             shown,
             group.length,
             allItems.filter((item) => !visibleItem(item)),
-            'quick'
+            'quick',
+            minVisible
           )
         }
       } else {
@@ -627,7 +637,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
             shown,
             group.length,
             allItems.filter((item) => !visibleItem(item)),
-            'name'
+            'name',
+            minVisible
           )
         }
       }
@@ -636,7 +647,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
     if (includeFolders) {
       phase = 'folders'
       processed = 0
-      total = folders.length
+      // 層數限制在分組前生效；資料夾成員（folderPool）不受影響，結構指紋仍用完整子樹
+      const scopedFolders = folders.filter(groupingEligible)
+      total = scopedFolders.length
       report('', true)
       // 第一層：只用相對路徑與大小建立結構指紋，不讀取任何檔案內容
       const pool = [...folderPool].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -652,7 +665,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         return low
       }
       const structural = new Map<string, { folder: FolderCandidate; members: Candidate[] }[]>()
-      for (const folder of folders) {
+      for (const folder of scopedFolders) {
         checkCancel()
         // 子樹含有讀取失敗的資料夾時不納入比對，避免誤判為重複
         if (dirtyDirs.some((dir) => dir === folder.path || dir.startsWith(folder.path + sep))) {
@@ -873,7 +886,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
           shown,
           matches.items.length,
           matches.items.filter((item) => !visibleItem(item)),
-          contentMode === 'full' ? 'sha' : contentMode === 'quick' ? 'quick' : 'name'
+          contentMode === 'full' ? 'sha' : contentMode === 'quick' ? 'quick' : 'name',
+          minVisible
         )
       }
     }

@@ -416,6 +416,31 @@ describe('compareRoots 下層層數', () => {
       join(target, 'root.txt')
     ])
   })
+
+  it('單側模式：層數 1 時深層副本不參與分組，不會產生只剩一份的假群組', async () => {
+    const base = join(root, 'qc')
+    await mkdir(join(base, '參考資料'), { recursive: true })
+    await mkdir(join(base, '巢狀', '參考資料'), { recursive: true })
+    await writeFile(join(base, '參考資料', 'a.txt'), 'same')
+    await writeFile(join(base, '巢狀', '參考資料', 'a.txt'), 'same')
+
+    const shallow = await compareRoots([base], {
+      includeFiles: false,
+      includeFolders: true,
+      contentMode: 'none',
+      subDepth: 1
+    })
+    // 第一層只有一份「參考資料」，不應出現任何群組
+    expect(shallow.groups).toHaveLength(0)
+
+    const all = await compareRoots([base], {
+      includeFiles: false,
+      includeFolders: true,
+      contentMode: 'none'
+    })
+    expect(all.groups).toHaveLength(1)
+    expect(all.groups[0].items).toHaveLength(2)
+  })
 })
 
 describe('compareRoots 保護清單', () => {

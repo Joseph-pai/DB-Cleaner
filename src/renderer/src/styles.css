@@ -486,6 +486,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .result-tree-row.leaf .result-tree-name { font-weight: 500; }
 .result-tree-info { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .result-tree-date { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.result-tree-parent { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 320px; }
 .result-tree-actions { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .result-tree-actions:empty { display: none; }
 .keep-check { display: inline-flex; align-items: center; gap: 4px; color: #59667a; font-size: 12px; white-space: nowrap; cursor: pointer; }

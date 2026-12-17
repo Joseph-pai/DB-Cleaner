@@ -52,6 +52,13 @@ interface QuickCleanLeaf {
   item: CompareItem
 }
 
+/** 項目所屬的上層資料夾路徑，用來區分同名副本的所在位置 */
+function parentPathOf(path: string): string {
+  const normalized = path.replace(/[\\/]+$/, '')
+  const index = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
+  return index > 0 ? normalized.slice(0, index) : normalized
+}
+
 export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactElement {
   const devices = useAppStore((state) => state.devices)
   const cwd = useAppStore((state) => state.cwd)
@@ -450,7 +457,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const compareGroupContent = async (groupId: string) => {
     const group = groups.find((g) => g.id === groupId)
     const keepPath = effectiveKeeps[groupId]
-    if (!group || !keepPath) return
+    // 少於 2 份的群組沒有其他副本可比對，直接略過（避免送出空來源清單）
+    if (!group || !keepPath || group.items.length < 2) return
 
     // 已有缓存直接展示
     const cached = analyzedResults[groupId]
@@ -784,6 +792,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                               {`+${item.ignoredFiles}`}
                             </span>
                           ) : null}
+                          <span className="result-tree-parent" title={item.path}>{parentPathOf(item.path)}</span>
                           <span className="result-tree-date">{formatDate(item.mtime)}・{formatBytes(item.size)}</span>
                         </>
                       )
@@ -792,6 +801,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                       const { group, item } = leaf.item
                       if (group.kind !== 'folder' || !selectedGroups.includes(group.id)) return null
                       if (effectiveKeeps[group.id] !== item.path) return null
+                      if (group.items.length < 2) return null
                       const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
                       return (
                         <button

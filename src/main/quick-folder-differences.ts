@@ -148,6 +148,7 @@ function compareSnapshots(
       kind: sourceRoot?.kind ?? 'other',
       reason: 'unknown',
       size: null,
+      mtime: sourceRoot?.mtime ?? keepRoot?.mtime ?? null,
       message: sourceRoot?.message ?? keepRoot?.message ?? '無法確認資料夾內容'
     })
     return { sourcePath, differences, keepOnly }
@@ -163,6 +164,7 @@ function compareSnapshots(
         kind: sourceRecord.kind,
         reason: sourceRecord.message || sourceRecord.kind === 'symlink' || sourceRecord.kind === 'other' ? 'unknown' : 'unique',
         size: sourceRecord.size,
+        mtime: sourceRecord.mtime,
         message: sourceRecord.message
       })
       continue
@@ -193,6 +195,7 @@ function compareSnapshots(
         kind: sourceRecord.kind,
         reason,
         size: sourceRecord.size,
+        mtime: sourceRecord.mtime,
         message: sourceRecord.message ?? keepRecord.message
       })
     }

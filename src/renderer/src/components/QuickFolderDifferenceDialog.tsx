@@ -5,7 +5,7 @@ import type {
   QuickFolderDifferenceReason,
   QuickFolderEntryKind
 } from '../../../shared/types'
-import { formatBytes } from '../../../shared/format'
+import { formatBytes, formatDate } from '../../../shared/format'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 
@@ -137,7 +137,11 @@ export function QuickFolderDifferenceDialog({ analysis, onCancel, onConfirm }: P
                           {reasonLabel(entry.reason)}
                         </span>
                         <span title={entry.relativePath || path}>{entry.relativePath || path}</span>
-                        <small>{kindLabel(entry.kind)}{entry.size !== null ? `・${formatBytes(entry.size)}` : ''}</small>
+                        <small>
+                          {kindLabel(entry.kind)}
+                          {entry.size !== null ? `・${formatBytes(entry.size)}` : ''}
+                          {entry.mtime != null ? `・${formatDate(entry.mtime)}` : ''}
+                        </small>
                         {entry.message ? <small className="danger-text">{entry.message}</small> : null}
                       </div>
                     ))}
