@@ -336,9 +336,9 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   }
 
   const gbToggleDifference = (groupId: string): void => {
-    // 展開時自動觸發比對（如果尚未快取）
+    // 展開時自動跑分析（如果尚未快取），只存快取，**不觸發** QuickFolderDifferenceDialog
     if (!expandedDifferences[groupId] && !analyzedResults[groupId]) {
-      void compareGroupContent(groupId)
+      void runContentAnalysisOnly(groupId)
     }
     setExpandedDifferences((current) => ({ ...current, [groupId]: !current[groupId] }))
   }
@@ -563,6 +563,38 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     openDeleteOperation(validation.selectedItems, selected, {})
   }
 
+  /** 只跑資料夾差異分析並快取，**不觸發** QuickFolderDifferenceDialog。同名區塊的內聯展開用。 */
+  const runContentAnalysisOnly = async (groupId: string): Promise<void> => {
+    const group = groups.find((g) => g.id === groupId)
+    const keepPath = effectiveKeeps[groupId]
+    if (!group || !keepPath || group.items.length < 2) return
+
+    // 已有缓存直接返回
+    if (analyzedResults[groupId]) return
+
+    setGroupAnalyzing((current) => ({ ...current, [groupId]: true }))
+    setError('')
+    try {
+      const analysis = await window.api.analyzeQuickFolderDifferences({
+        groups: [{
+          id: group.id,
+          keepPath,
+          sourcePaths: group.items.filter((item) => item.path !== keepPath).map((item) => item.path)
+        }]
+      })
+      setAnalyzedResults((current) => ({ ...current, [groupId]: analysis }))
+    } catch (cause) {
+      setError((cause as Error).message)
+    } finally {
+      setGroupAnalyzing((current) => {
+        const next = { ...current }
+        delete next[groupId]
+        return next
+      })
+    }
+  }
+
+  /** 跑資料夾差異分析後，**彈出** QuickFolderDifferenceDialog（需要搬移/保留決策時用）。路徑樹模式沿用。 */
   const compareGroupContent = async (groupId: string) => {
     const group = groups.find((g) => g.id === groupId)
     const keepPath = effectiveKeeps[groupId]
@@ -945,7 +977,6 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     renderDifference={gbRenderDifference}
                     expandedGroups={expandedDifferences}
                     onToggleExpand={gbToggleDifference}
-                    parentPathOf={parentPathOf}
                   />
                 ) : (
                   <ResultTree

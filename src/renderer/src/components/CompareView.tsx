@@ -389,12 +389,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     }
   }
 
-  /** 項目所屬的上層資料夾路徑 */
-  const parentPathOf = (path: string): string => {
-    const normalized = path.replace(/[\\/]+$/, '')
-    const index = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
-    return index > 0 ? normalized.slice(0, index) : normalized
-  }
   const setKeep = (groupId: string, path: string | null): void => {
     setKeeps((current) => {
       if (!path) {
@@ -1021,7 +1015,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               isItemDisabled={gbIsItemDisabled}
               onToggleItem={gbToggleItem}
               onToggleGroup={gbToggleGroup}
-              parentPathOf={parentPathOf}
               renderItemInfo={(group, item) => {
                 const external = isExternalPath(devices, item.path)
                 const sourceItem = group.items.find((entry) => entry.side === 'source')

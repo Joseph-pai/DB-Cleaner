@@ -28,14 +28,6 @@ interface Props {
   onToggleExpand?: (groupId: string) => void
   /** 顯示分組依據徽章 */
   showHashKind?: boolean
-  /** 計算上層資料夾路徑的函式；未提供時使用內建 parentPathOf */
-  parentPathOf?: (path: string) => string
-}
-
-function defaultParentPathOf(path: string): string {
-  const normalized = path.replace(/[\\/]+$/, '')
-  const index = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
-  return index > 0 ? normalized.slice(0, index) : normalized
 }
 
 function hashKindLabel(kind?: CompareHashKind): TranslationKey {
@@ -59,11 +51,9 @@ export function GroupBlockList({
   renderDifference,
   expandedGroups,
   onToggleExpand,
-  showHashKind = true,
-  parentPathOf
+  showHashKind = true
 }: Props): ReactElement {
   const { t } = useI18n()
-  const getParent = parentPathOf ?? defaultParentPathOf
 
   if (groups.length === 0) {
     return (
@@ -84,7 +74,6 @@ export function GroupBlockList({
         const someChecked = checkedItems.length > 0 && !allChecked
         const open = expandedGroups?.[group.id] ?? false
         const hasDifference = Boolean(renderDifference && group.kind === 'folder')
-        const onlyOnePath = group.items.every((item) => getParent(item.path) === getParent(group.items[0].path))
         return (
           <section className="group-block" key={group.id}>
             <header className="group-block-header">
@@ -121,7 +110,6 @@ export function GroupBlockList({
               {group.items.map((item) => {
                 const checked = isItemChecked(group, item)
                 const disabled = isItemDisabled?.(group, item) ?? false
-                const parent = getParent(item.path)
                 return (
                   <div
                     key={item.path}
@@ -136,9 +124,7 @@ export function GroupBlockList({
                     />
                     <Icon name={item.isDirectory ? 'folder' : 'file'} />
                     <span className="group-block-row-name" title={item.path}>{item.name}</span>
-                    {!onlyOnePath ? (
-                      <span className="result-tree-parent" title={parent}>{parent}</span>
-                    ) : null}
+                    <span className="result-tree-parent" title={item.path}>{item.path}</span>
                     {renderItemInfo ? <span className="group-block-row-info">{renderItemInfo(group, item)}</span> : null}
                     <span className="group-block-row-date">{formatDate(item.mtime)}・{formatBytes(item.size)}</span>
                     {renderItemActions ? <span className="group-block-row-actions">{renderItemActions(group, item)}</span> : null}
