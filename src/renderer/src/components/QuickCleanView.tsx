@@ -8,7 +8,10 @@ import type {
   OperationItemResult,
   QuickFolderAnalysisResult,
   QuickFolderApplyResult,
-  QuickFolderDifferenceAction
+  QuickFolderDifferenceAction,
+  QuickFolderDifferenceEntry,
+  QuickFolderDifferenceReason,
+  QuickFolderEntryKind
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
@@ -32,6 +35,7 @@ import {
 import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
+import { GroupBlockList } from './GroupBlockList'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 import { ResultTree } from './ResultTree'
@@ -57,6 +61,38 @@ function parentPathOf(path: string): string {
   const normalized = path.replace(/[\\/]+$/, '')
   const index = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
   return index > 0 ? normalized.slice(0, index) : normalized
+}
+
+/** 差異項目的 kind → i18n key */
+function diffKindLabel(kind: QuickFolderEntryKind): TranslationKey {
+  if (kind === 'folder') return 'typeFolder'
+  if (kind === 'symlink') return 'quickDiffSymlink'
+  if (kind === 'other') return 'quickDiffOther'
+  return 'typeFile'
+}
+
+/** 差異原因 → i18n key */
+function diffReasonLabel(reason: QuickFolderDifferenceReason): TranslationKey {
+  switch (reason) {
+    case 'unique': return 'quickDiffUnique'
+    case 'content': return 'quickDiffContent'
+    case 'type': return 'quickDiffType'
+    case 'newer': return 'quickDiffNewer'
+    case 'older': return 'quickDiffOlder'
+    default: return 'quickDiffUnknown'
+  }
+}
+
+/** 差異原因對應的 badge class */
+function diffReasonBadgeClass(reason: QuickFolderDifferenceReason): string {
+  switch (reason) {
+    case 'unique': return 'blue'
+    case 'content':
+    case 'type': return 'red'
+    case 'newer': return 'green'
+    case 'older': return 'gray'
+    default: return 'amber'
+  }
 }
 
 export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactElement {
@@ -99,6 +135,10 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [upgrading, setUpgrading] = useState(false)
   /** 樹狀結果的資料夾展開狀態；未設定時預設展開 */
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  /** 同名區塊/路徑樹狀視圖切換 */
+  const [viewMode, setViewMode] = useState<'group' | 'path'>('group')
+  /** 同名區塊中，哪些群組的差異內容已展開 */
+  const [expandedDifferences, setExpandedDifferences] = useState<Record<string, boolean>>({})
   const operationGroupsRef = useRef<string[]>([])
   const operationHandledPathsRef = useRef<string[]>([])
   const operationNoticePrefixRef = useRef('')
@@ -271,6 +311,75 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     }
     setSelectedGroups([...nextGroups])
   }
+
+  // ── GroupBlockList 專用回調 ──────────────────────────────────────────
+  const gbIsItemChecked = (group: CompareGroup, item: CompareItem): boolean =>
+    selectedGroups.includes(group.id) && effectiveKeeps[group.id] !== item.path
+
+  const gbIsItemDisabled = (): boolean => false
+
+  const gbToggleItem = (group: CompareGroup, item: CompareItem, checked: boolean): void => {
+    toggleLeaves(
+      [{ key: `${group.id}:${item.path}`, path: item.path, name: item.name, isDirectory: item.isDirectory, parent: parentPathOf(item.path), item: { group, item } }],
+      checked
+    )
+  }
+
+  const gbToggleGroup = (group: CompareGroup, checked: boolean): void => {
+    // 先找出有哪些 item 會受影響（排除保留項）
+    const keepPath = effectiveKeeps[group.id]
+    const targets = group.items.filter((item) => item.path !== keepPath)
+    toggleLeaves(
+      targets.map((item) => ({ key: `${group.id}:${item.path}`, path: item.path, name: item.name, isDirectory: item.isDirectory, parent: parentPathOf(item.path), item: { group, item } })),
+      checked
+    )
+  }
+
+  const gbToggleDifference = (groupId: string): void => {
+    // 展開時自動觸發比對（如果尚未快取）
+    if (!expandedDifferences[groupId] && !analyzedResults[groupId]) {
+      void compareGroupContent(groupId)
+    }
+    setExpandedDifferences((current) => ({ ...current, [groupId]: !current[groupId] }))
+  }
+
+  const gbRenderDifference = (group: CompareGroup): ReactElement | null => {
+    const analysis = analyzedResults[group.id]
+    const { t: i18nT } = useI18n()
+    if (!analysis || analysis.groups.length === 0) {
+      return (
+        <div className="empty-state" style={{ padding: '4px 0' }}>
+          <small>{i18nT('quickNoResultsHint')}</small>
+        </div>
+      )
+    }
+    // 這一組的差異結果（分析結果可能是多群組，我們只取對應 groupId 的那份）
+    const target = analysis.groups.find((g) => g.id === group.id) ?? analysis.groups[0]
+    if (!target) return null
+    return (
+      <div className="group-block-diff-inner">
+        {target.sources.map((source) => (
+          <div key={source.sourcePath} className="group-block-diff-source">
+            <strong title={source.sourcePath}>{source.sourcePath}</strong>
+            <span className="badge amber">{i18nT('quickDifferenceCount', { count: source.differences.length })}</span>
+            {source.differences.slice(0, 20).map((entry: QuickFolderDifferenceEntry) => (
+              <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
+                <span className={`badge ${diffReasonBadgeClass(entry.reason)}`} title={entry.message}>{i18nT(diffReasonLabel(entry.reason))}</span>
+                <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
+                <span className="badge gray">{i18nT(diffKindLabel(entry.kind))}</span>
+                {entry.size !== null ? <small>{formatBytes(entry.size)}</small> : null}
+                {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
+              </div>
+            ))}
+            {source.differences.length > 20 ? (
+              <small>{i18nT('extraItemsMore', { count: source.differences.length })}</small>
+            ) : null}
+          </div>
+        ))}
+      </div>
+    )
+  }
+
   const deviceRoot = devices.some((device) => device.path === root) ? root : ''
   /** 掃描根與保護清單衝突的路徑（雙向：根在保護內，或保護項在根內） */
   const protectionConflicts = useMemo(() => {
@@ -710,17 +819,33 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                   >
                     {allSelected ? t('quickClearVisible') : t('quickSelectVisible')}
                   </button>
-                  <button
-                    className="btn small"
-                    disabled={treeFolderKeys.length === 0}
-                    onClick={() =>
-                      setExpanded(
-                        Object.fromEntries(treeFolderKeys.map((key) => [key, !allExpanded]))
-                      )
-                    }
-                  >
-                    {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
-                  </button>
+                  <div className="type-chips" aria-label={t('modeCompare')}>
+                    <button
+                      className={`type-chip${viewMode === 'group' ? ' active' : ''}`}
+                      onClick={() => setViewMode('group')}
+                    >
+                      {t('groupBlockViewGroup')}
+                    </button>
+                    <button
+                      className={`type-chip${viewMode === 'path' ? ' active' : ''}`}
+                      onClick={() => setViewMode('path')}
+                    >
+                      {t('groupBlockViewPath')}
+                    </button>
+                  </div>
+                  {viewMode === 'path' ? (
+                    <button
+                      className="btn small"
+                      disabled={treeFolderKeys.length === 0}
+                      onClick={() =>
+                        setExpanded(
+                          Object.fromEntries(treeFolderKeys.map((key) => [key, !allExpanded]))
+                        )
+                      }
+                    >
+                      {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
+                    </button>
+                  ) : null}
                   <span className="badge gray">{t('quickGroupsSelected', { count: selectedGroups.length })}</span>
                   <button
                     className="btn small"
@@ -748,6 +873,80 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     <strong>{t('compareNoFilterGroups')}</strong>
                     <span>{t('quickNoFilterHint')}</span>
                   </div>
+                ) : viewMode === 'group' ? (
+                  <GroupBlockList
+                    groups={visibleGroups}
+                    isItemChecked={gbIsItemChecked}
+                    isItemDisabled={gbIsItemDisabled}
+                    onToggleItem={gbToggleItem}
+                    onToggleGroup={gbToggleGroup}
+                    renderItemInfo={(group, item) => {
+                      const groupSelected = selectedGroups.includes(group.id)
+                      const isKeep = effectiveKeeps[group.id] === item.path
+                      const external = isExternalPath(devices, item.path)
+                      const invalid = groupSelected && validation.invalidGroups.includes(group.id)
+                      return (
+                        <>
+                          <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
+                            {t(tierNameKey(tierOf[group.id] ?? 3))}
+                          </span>
+                          {groupSelected ? (
+                            <span className={`badge ${isKeep ? 'green' : 'red'}`}>
+                              {isKeep ? t('comparePrimaryKeep') : t('quickWillClean')}
+                            </span>
+                          ) : null}
+                          <span className={`badge ${external ? 'amber' : 'gray'}`}>
+                            {external ? t('external') : t('local')}
+                          </span>
+                          {invalid ? <span className="badge red">{t('quickKeepRequired')}</span> : null}
+                          {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
+                            <span
+                              className="badge amber"
+                              title={t('compareIgnoredItems', {
+                                count: item.ignoredFiles ?? 0,
+                                size: formatBytes(item.ignoredBytes ?? 0)
+                              })}
+                            >
+                              {`+${item.ignoredFiles}`}
+                            </span>
+                          ) : null}
+                        </>
+                      )
+                    }}
+                    renderItemActions={(group, item) => {
+                      if (group.kind !== 'folder' || !selectedGroups.includes(group.id)) return null
+                      if (effectiveKeeps[group.id] !== item.path) return null
+                      if (group.items.length < 2) return null
+                      const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
+                      return (
+                        <button
+                          className="btn small"
+                          disabled={analyzing || groupAnalyzingNow}
+                          onClick={() => void gbToggleDifference(group.id)}
+                        >
+                          <Icon name="search" className="sm" />
+                          {groupAnalyzingNow
+                            ? t('quickCompareLoading')
+                            : analyzedResults[group.id]
+                              ? t('quickCompareContentDone')
+                              : t('quickCompareContent')}
+                        </button>
+                      )
+                    }}
+                    renderGroupHeader={(group) => {
+                      const keepPath = effectiveKeeps[group.id]
+                      if (!keepPath) return null
+                      return (
+                        <span className="badge gray" title={t('comparePrimaryKeep')}>
+                          {t('comparePrimaryKeep')}: {keepPath.split(/[\\/]/).pop()}
+                        </span>
+                      )
+                    }}
+                    renderDifference={gbRenderDifference}
+                    expandedGroups={expandedDifferences}
+                    onToggleExpand={gbToggleDifference}
+                    parentPathOf={parentPathOf}
+                  />
                 ) : (
                   <ResultTree
                     root={resultTree}

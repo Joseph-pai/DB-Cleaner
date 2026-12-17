@@ -46,6 +46,7 @@ import {
 import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { CompareTree } from './CompareTree'
+import { GroupBlockList } from './GroupBlockList'
 import { ResultTree } from './ResultTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
@@ -179,6 +180,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   /** 使用者按下驗證後才產生的深度比對結果 */
   const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
   const [verifying, setVerifying] = useState(false)
+  /** 同名區塊 / 路徑樹狀視圖切換；預設路徑樹狀（保持原有行為） */
+  const [viewMode, setViewMode] = useState<'group' | 'path'>('path')
   /** 來源／目標樹狀區高度，可拖曳分隔線調整 */
   const [treeHeight, setTreeHeight] = useState(240)
   const jobRef = useRef<string | null>(null)
@@ -355,6 +358,42 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     setSelected((current) =>
       checked ? [...new Set([...current, ...paths])] : current.filter((path) => !paths.includes(path))
     )
+  }
+
+  // ── GroupBlockList 專用回調 ──────────────────────────────────────────
+  const gbIsItemChecked = (group: CompareGroup, item: CompareItem): boolean => {
+    // 主要保留不可清理；只顯示可清理的 target 側項目
+    if (keeps[group.id] === item.path) return false
+    return selected.includes(item.path)
+  }
+
+  const gbIsItemDisabled = (group: CompareGroup, item: CompareItem): boolean =>
+    keeps[group.id] === item.path
+
+  const gbToggleItem = (_group: CompareGroup, item: CompareItem, checked: boolean): void => {
+    if (gbIsItemDisabled(_group, item)) return
+    setSelected((current) =>
+      checked ? [...new Set([...current, item.path])] : current.filter((path) => path !== item.path)
+    )
+  }
+
+  const gbToggleGroup = (group: CompareGroup, checked: boolean): void => {
+    const keepPath = keeps[group.id]
+    const targets = group.items.filter((item) => item.path !== keepPath)
+    const paths = targets.map((item) => item.path)
+    if (checked) {
+      setSelected((current) => [...new Set([...current, ...paths])])
+    } else {
+      const remove = new Set(paths)
+      setSelected((current) => current.filter((path) => !remove.has(path)))
+    }
+  }
+
+  /** 項目所屬的上層資料夾路徑 */
+  const parentPathOf = (path: string): string => {
+    const normalized = path.replace(/[\\/]+$/, '')
+    const index = Math.max(normalized.lastIndexOf('/'), normalized.lastIndexOf('\\'))
+    return index > 0 ? normalized.slice(0, index) : normalized
   }
   const setKeep = (groupId: string, path: string | null): void => {
     setKeeps((current) => {
@@ -842,17 +881,28 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             <span className="toolbar-spacer" />
             <button
               className="btn small"
-              disabled={treeFolderKeys.length === 0}
+              disabled={viewMode === 'path' && treeFolderKeys.length === 0}
               onClick={() => {
-                setExpanded(
-                  allExpanded
-                    ? {}
-                    : Object.fromEntries(treeFolderKeys.map((key) => [key, true]))
-                )
+                if (viewMode === 'path') {
+                  setExpanded(
+                    allExpanded
+                      ? {}
+                      : Object.fromEntries(treeFolderKeys.map((key) => [key, true]))
+                  )
+                } else {
+                  // 同名区块下切换展开/收合 → 回到路径视图
+                  setViewMode('path')
+                }
               }}
             >
-              {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
+              {viewMode === 'path'
+                ? allExpanded ? t('compareCollapseAll') : t('compareExpandAll')
+                : t('groupBlockViewPath')}
             </button>
+            <div className="view-switch">
+              <button className={viewMode === 'group' ? 'active' : ''} onClick={() => setViewMode('group')}>{t('groupBlockViewGroup')}</button>
+              <button className={viewMode === 'path' ? 'active' : ''} onClick={() => setViewMode('path')}>{t('groupBlockViewPath')}</button>
+            </div>
           </div>
           <div className="filter-bar">
             <input
@@ -964,6 +1014,99 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           </div>
         ) : null}
         {visibleGroups.length > 0 ? (
+          viewMode === 'group' ? (
+            <GroupBlockList
+              groups={visibleGroups.map(({ group }) => group)}
+              isItemChecked={gbIsItemChecked}
+              isItemDisabled={gbIsItemDisabled}
+              onToggleItem={gbToggleItem}
+              onToggleGroup={gbToggleGroup}
+              parentPathOf={parentPathOf}
+              renderItemInfo={(group, item) => {
+                const external = isExternalPath(devices, item.path)
+                const sourceItem = group.items.find((entry) => entry.side === 'source')
+                const targetItem = group.items.find((entry) => entry.side === 'target')
+                const targetNewer = Boolean(sourceItem && targetItem && targetItem.mtime > sourceItem.mtime + 1000)
+                const sourceNewer = Boolean(sourceItem && targetItem && sourceItem.mtime > targetItem.mtime + 1000)
+                const newer = item.side === 'target' ? targetNewer : sourceNewer
+                const newerTitle = item.side === 'target' && targetNewer && targetItem
+                  ? t('compareExpiredTarget', { date: formatDate(targetItem.mtime) })
+                  : sourceNewer && sourceItem
+                    ? t('compareExpiredSource', { date: formatDate(sourceItem.mtime) })
+                    : ''
+                return (
+                  <>
+                    <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
+                      {t(tierNameKey(tierOf[group.id] ?? 3))}
+                    </span>
+                    <span className={`badge ${item.side === 'source' ? 'blue' : 'green'}`}>
+                      {item.side === 'source' ? t('compareSource') : t('compareTarget')}
+                    </span>
+                    <span className={`badge ${external ? 'amber' : 'gray'}`}>
+                      {external ? t('external') : t('local')}
+                    </span>
+                    {newer ? <span className="badge red" title={newerTitle}>{t('compareNewerBadge')}</span> : null}
+                    {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
+                      <span
+                        className="badge amber"
+                        title={t('compareIgnoredItems', {
+                          count: item.ignoredFiles ?? 0,
+                          size: formatBytes(item.ignoredBytes ?? 0)
+                        })}
+                      >
+                        {`+${item.ignoredFiles}`}
+                      </span>
+                    ) : null}
+                    {item.isDirectory && item.members.length > 0 ? (
+                      <span
+                        className="badge gray"
+                        title={item.members.slice(0, 100).map((member) => member.relativePath).join('\n')}
+                      >
+                        {t('compareMemberCount', { count: item.members.length })}
+                      </span>
+                    ) : null}
+                  </>
+                )
+              }}
+              renderItemActions={(group, item) => {
+                const isKeep = keeps[group.id] === item.path
+                const verifiedInfo = verified[group.id]
+                return (
+                  <>
+                    {verifiedInfo ? (
+                      <span
+                        className={`badge ${verifiedInfo.identical ? 'green' : 'red'}`}
+                        title={verifiedInfo.message}
+                      >
+                        {verifiedInfo.identical ? t('compareVerifyPass') : t('compareVerifyFail')}
+                      </span>
+                    ) : null}
+                    <label className="verify-check" title={t('compareVerifyHint')}>
+                      <input
+                        type="checkbox"
+                        checked={verifySelected.includes(group.id)}
+                        onChange={() => toggleVerify(group.id)}
+                      />
+                      {t('compareVerifyGroup')}
+                    </label>
+                    <label className={`keep-check${isKeep ? ' keeping' : ''}`} title={t('compareKeepHint')}>
+                      <input
+                        type="radio"
+                        name={`keep-${group.id}`}
+                        checked={isKeep}
+                        onChange={() => setKeep(group.id, item.path)}
+                        onClick={() => {
+                          if (isKeep) setKeep(group.id, null)
+                        }}
+                        aria-label={t('compareKeepAria', { path: item.path })}
+                      />
+                      {isKeep ? t('comparePrimaryKeep') : t('compareSetKeep')}
+                    </label>
+                  </>
+                )
+              }}
+            />
+          ) : (
           <ResultTree
             root={resultTree}
             expanded={expanded}
@@ -1062,6 +1205,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               )
             }}
           />
+          )
         ) : null}
           </div>
             </div>
