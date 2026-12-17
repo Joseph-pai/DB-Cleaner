@@ -15,7 +15,8 @@ import type {
   CompareResult,
   FileEntry,
   OperationGuard,
-  OperationGuardItem
+  OperationGuardItem,
+  QuickFolderAnalysisResult
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
@@ -182,6 +183,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [verifying, setVerifying] = useState(false)
   /** 同名區塊 / 路徑樹狀視圖切換；預設路徑樹狀（保持原有行為） */
   const [viewMode, setViewMode] = useState<'group' | 'path'>('path')
+  /** 資料夾差異分析快取（每個 group 一份） */
+  const [analyzedResults, setAnalyzedResults] = useState<Record<string, QuickFolderAnalysisResult>>({})
+  /** 正在跑分析的 group */
+  const [groupAnalyzing, setGroupAnalyzing] = useState<Record<string, boolean>>({})
+  /** 同名區塊中，哪些群組的差異內容已展開 */
+  const [expandedDifferences, setExpandedDifferences] = useState<Record<string, boolean>>({})
   /** 來源／目標樹狀區高度，可拖曳分隔線調整 */
   const [treeHeight, setTreeHeight] = useState(240)
   const jobRef = useRef<string | null>(null)
@@ -387,6 +394,45 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       const remove = new Set(paths)
       setSelected((current) => current.filter((path) => !remove.has(path)))
     }
+  }
+
+  /** 跑資料夾差異分析並快取（CompareView 跨側比對：target 當 keep，source 當 sourcePaths） */
+  const runContentAnalysisOnly = async (groupId: string): Promise<void> => {
+    const group = visibleGroups.find(({ group }) => group.id === groupId)?.group ?? groups.find((g) => g.id === groupId)
+    if (!group || group.kind !== 'folder' || group.items.length < 2) return
+
+    if (analyzedResults[groupId]) return
+
+    const targetItem = group.items.find((item) => item.side === 'target')
+    const sourceItems = group.items.filter((item) => item.side === 'source')
+    if (!targetItem || sourceItems.length === 0) return
+
+    setGroupAnalyzing((current) => ({ ...current, [groupId]: true }))
+    try {
+      const analysis = await window.api.analyzeQuickFolderDifferences({
+        groups: [{
+          id: group.id,
+          keepPath: targetItem.path,
+          sourcePaths: sourceItems.map((item) => item.path)
+        }]
+      })
+      setAnalyzedResults((current) => ({ ...current, [groupId]: analysis }))
+    } catch (cause) {
+      console.error('analyzeQuickFolderDifferences failed:', cause)
+    } finally {
+      setGroupAnalyzing((current) => {
+        const next = { ...current }
+        delete next[groupId]
+        return next
+      })
+    }
+  }
+
+  const gbToggleDifference = (groupId: string): void => {
+    if (!expandedDifferences[groupId] && !analyzedResults[groupId]) {
+      void runContentAnalysisOnly(groupId)
+    }
+    setExpandedDifferences((current) => ({ ...current, [groupId]: !current[groupId] }))
   }
 
   const setKeep = (groupId: string, path: string | null): void => {
@@ -1064,6 +1110,9 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               renderItemActions={(group, item) => {
                 const isKeep = keeps[group.id] === item.path
                 const verifiedInfo = verified[group.id]
+                const folderAnalysis = group.kind === 'folder' && group.items.length >= 2 ? analyzedResults[group.id] : undefined
+                const folderDiff = folderAnalysis?.groups?.some((g) => g.sources.some((s) => s.differences.length > 0))
+                const folderAnalyzing = Boolean(groupAnalyzing[group.id])
                 return (
                   <>
                     {verifiedInfo ? (
@@ -1073,6 +1122,26 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                       >
                         {verifiedInfo.identical ? t('compareVerifyPass') : t('compareVerifyFail')}
                       </span>
+                    ) : null}
+                    {folderAnalysis ? (
+                      <span className={`badge ${folderDiff ? 'red' : 'green'}`}>
+                        {folderDiff ? t('quickDiffContent') : t('groupDiffEqual')}
+                      </span>
+                    ) : null}
+                    {group.kind === 'folder' && group.items.length >= 2 && item.side === 'target' ? (
+                      <button
+                        className="btn small"
+                        disabled={folderAnalyzing}
+                        onClick={() => void gbToggleDifference(group.id)}
+                        title={t('groupBlockDifferences')}
+                      >
+                        <Icon name="chevron" className={`sm${expandedDifferences[group.id] ? ' expanded' : ''}`} />
+                        {folderAnalyzing
+                          ? t('quickCompareLoading')
+                          : folderAnalysis
+                            ? t('quickCompareContentDone')
+                            : t('quickCompareContent')}
+                      </button>
                     ) : null}
                     <label className="verify-check" title={t('compareVerifyHint')}>
                       <input
@@ -1098,6 +1167,48 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   </>
                 )
               }}
+              renderDifference={(group) => {
+                const analysis = analyzedResults[group.id]
+                if (!analysis?.groups?.[0]) {
+                  return <div className="empty-state" style={{ padding: '4px 0' }}><small>{t('quickNoResultsHint')}</small></div>
+                }
+                const target = analysis.groups[0]
+                const hasAnyDiff = target.sources.some((s) => s.differences.length > 0)
+                if (!hasAnyDiff) {
+                  return (
+                    <div className="empty-state" style={{ padding: '8px 0' }}>
+                      <span className="badge green">{t('groupDiffEqual')}</span>
+                      <small>{t('groupDiffEqualHint')}</small>
+                    </div>
+                  )
+                }
+                return (
+                  <div className="group-block-diff-inner">
+                    {target.sources.map((source) => (
+                      <div key={source.sourcePath} className="group-block-diff-source">
+                        <strong title={source.sourcePath}>{source.sourcePath}</strong>
+                        {source.differences.length > 0 ? (
+                          <>
+                            <span className="badge amber">{t('quickDifferenceCount', { count: source.differences.length })}</span>
+                            {source.differences.slice(0, 20).map((entry) => (
+                              <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
+                                <span className={`badge ${entry.reason === 'unique' ? 'blue' : entry.reason === 'content' || entry.reason === 'type' ? 'red' : entry.reason === 'newer' ? 'green' : entry.reason === 'older' ? 'gray' : 'amber'}`} title={entry.message}>{t('quickDiffContent')}</span>
+                                <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
+                                {entry.size != null ? <small>{formatBytes(entry.size)}</small> : null}
+                                {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
+                              </div>
+                            ))}
+                          </>
+                        ) : (
+                          <span className="badge green">{t('groupDiffEqual')}</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )
+              }}
+              expandedGroups={expandedDifferences}
+              onToggleExpand={gbToggleDifference}
             />
           ) : (
           <ResultTree

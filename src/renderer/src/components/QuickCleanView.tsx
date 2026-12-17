@@ -346,34 +346,48 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const gbRenderDifference = (group: CompareGroup): ReactElement | null => {
     const analysis = analyzedResults[group.id]
     const { t: i18nT } = useI18n()
-    if (!analysis || analysis.groups.length === 0) {
+    if (!analysis) {
       return (
         <div className="empty-state" style={{ padding: '4px 0' }}>
           <small>{i18nT('quickNoResultsHint')}</small>
         </div>
       )
     }
-    // 這一組的差異結果（分析結果可能是多群組，我們只取對應 groupId 的那份）
     const target = analysis.groups.find((g) => g.id === group.id) ?? analysis.groups[0]
     if (!target) return null
+    const hasAnyDiff = target.sources.some((s) => s.differences.length > 0)
+    if (!hasAnyDiff) {
+      return (
+        <div className="empty-state" style={{ padding: '8px 0' }}>
+          <span className="badge green">{i18nT('groupDiffEqual')}</span>
+          <small>{i18nT('groupDiffEqualHint')}</small>
+        </div>
+      )
+    }
     return (
       <div className="group-block-diff-inner">
         {target.sources.map((source) => (
           <div key={source.sourcePath} className="group-block-diff-source">
             <strong title={source.sourcePath}>{source.sourcePath}</strong>
-            <span className="badge amber">{i18nT('quickDifferenceCount', { count: source.differences.length })}</span>
-            {source.differences.slice(0, 20).map((entry: QuickFolderDifferenceEntry) => (
-              <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
-                <span className={`badge ${diffReasonBadgeClass(entry.reason)}`} title={entry.message}>{i18nT(diffReasonLabel(entry.reason))}</span>
-                <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
-                <span className="badge gray">{i18nT(diffKindLabel(entry.kind))}</span>
-                {entry.size !== null ? <small>{formatBytes(entry.size)}</small> : null}
-                {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
-              </div>
-            ))}
-            {source.differences.length > 20 ? (
-              <small>{i18nT('extraItemsMore', { count: source.differences.length })}</small>
-            ) : null}
+            {source.differences.length > 0 ? (
+              <>
+                <span className="badge amber">{i18nT('quickDifferenceCount', { count: source.differences.length })}</span>
+                {source.differences.slice(0, 20).map((entry: QuickFolderDifferenceEntry) => (
+                  <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
+                    <span className={`badge ${diffReasonBadgeClass(entry.reason)}`} title={entry.message}>{i18nT(diffReasonLabel(entry.reason))}</span>
+                    <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
+                    <span className="badge gray">{i18nT(diffKindLabel(entry.kind))}</span>
+                    {entry.size !== null ? <small>{formatBytes(entry.size)}</small> : null}
+                    {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
+                  </div>
+                ))}
+                {source.differences.length > 20 ? (
+                  <small>{i18nT('extraItemsMore', { count: source.differences.length })}</small>
+                ) : null}
+              </>
+            ) : (
+              <span className="badge green">{i18nT('groupDiffEqual')}</span>
+            )}
           </div>
         ))}
       </div>
@@ -950,19 +964,28 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                       if (effectiveKeeps[group.id] !== item.path) return null
                       if (group.items.length < 2) return null
                       const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
+                      const cached = analyzedResults[group.id]
+                      const hasDiff = cached?.groups.some((g) => g.sources.some((s) => s.differences.length > 0))
                       return (
-                        <button
-                          className="btn small"
-                          disabled={analyzing || groupAnalyzingNow}
-                          onClick={() => void gbToggleDifference(group.id)}
-                        >
-                          <Icon name="search" className="sm" />
-                          {groupAnalyzingNow
-                            ? t('quickCompareLoading')
-                            : analyzedResults[group.id]
-                              ? t('quickCompareContentDone')
-                              : t('quickCompareContent')}
-                        </button>
+                        <>
+                          {cached ? (
+                            <span className={`badge ${hasDiff ? 'red' : 'green'}`}>
+                              {hasDiff ? t('quickDiffContent') : t('groupDiffEqual')}
+                            </span>
+                          ) : null}
+                          <button
+                            className="btn small"
+                            disabled={analyzing || groupAnalyzingNow}
+                            onClick={() => void gbToggleDifference(group.id)}
+                          >
+                            <Icon name="search" className="sm" />
+                            {groupAnalyzingNow
+                              ? t('quickCompareLoading')
+                              : cached
+                                ? t('quickCompareContentDone')
+                                : t('quickCompareContent')}
+                          </button>
+                        </>
                       )
                     }}
                     renderGroupHeader={(group) => {
@@ -1033,19 +1056,28 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                       if (effectiveKeeps[group.id] !== item.path) return null
                       if (group.items.length < 2) return null
                       const groupAnalyzingNow = Boolean(groupAnalyzing[group.id])
+                      const cached = analyzedResults[group.id]
+                      const hasDiff = cached?.groups.some((g) => g.sources.some((s) => s.differences.length > 0))
                       return (
-                        <button
-                          className="btn small"
-                          disabled={analyzing || groupAnalyzingNow}
-                          onClick={() => void compareGroupContent(group.id)}
-                        >
-                          <Icon name="search" className="sm" />
-                          {groupAnalyzingNow
-                            ? t('quickCompareLoading')
-                            : analyzedResults[group.id]
-                              ? t('quickCompareContentDone')
-                              : t('quickCompareContent')}
-                        </button>
+                        <>
+                          {cached ? (
+                            <span className={`badge ${hasDiff ? 'red' : 'green'}`}>
+                              {hasDiff ? t('quickDiffContent') : t('groupDiffEqual')}
+                            </span>
+                          ) : null}
+                          <button
+                            className="btn small"
+                            disabled={analyzing || groupAnalyzingNow}
+                            onClick={() => void runContentAnalysisOnly(group.id)}
+                          >
+                            <Icon name="search" className="sm" />
+                            {groupAnalyzingNow
+                              ? t('quickCompareLoading')
+                              : cached
+                                ? t('quickCompareContentDone')
+                                : t('quickCompareContent')}
+                          </button>
+                        </>
                       )
                     }}
                   />

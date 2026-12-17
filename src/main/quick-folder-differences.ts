@@ -216,9 +216,9 @@ async function buildAnalysis(
       const sourceSnapshot = await snapshotQuickFolder(sourcePath)
       folderHashes[sourcePath] = sourceSnapshot.hash
       const difference = compareSnapshots(sourcePath, sourceSnapshot.records, keepSnapshot.records)
-      if (difference.differences.length > 0) sources.push(difference)
+      sources.push(difference)
     }
-    if (sources.length > 0) groups.push({ id: group.id, keepPath: group.keepPath, sources })
+    groups.push({ id: group.id, keepPath: group.keepPath, sources })
   }
   return { groups, folderHashes }
 }
