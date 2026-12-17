@@ -653,13 +653,13 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   }, [compareRequest])
 
   /** 第二組項目在刪除前補算完整 SHA-256；內容不一致就中止整個操作 */
-  const upgradeTier2 = async (): Promise<boolean> => {
+  const upgradeTier2 = async (paths: string[] = selected): Promise<boolean> => {
     const targets = groups
       .filter(
         (group) =>
           (tierOf[group.id] ?? 3) === 2 &&
           group.hashKind !== 'sha' &&
-          group.items.some((item) => selected.includes(item.path))
+          group.items.some((item) => paths.includes(item.path))
       )
       .map((group) => ({
         id: group.id,
@@ -690,33 +690,36 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     }
   }
 
-  const performOperation = async (type: 'move' | 'delete') => {
-    if (type === 'delete' && !(await upgradeTier2())) return
+  const performOperation = async (type: 'move' | 'delete', paths?: string[]) => {
+    const pathsToUse = paths ?? selected
+    const current = paths ? validateCompareSelection(groups, keeps, paths) : validation
+    if (type === 'delete' && !(await upgradeTier2(pathsToUse))) return
     // 刪除含額外內容的資料夾時，先讓使用者決定保留／刪除／搬移
     if (type === 'delete') {
-      const withExtra = validation.selectedItems.filter(hasExtraContent)
+      const withExtra = current.selectedItems.filter(hasExtraContent)
       if (withExtra.length > 0) {
         setExtraDialog(withExtra)
         return
       }
     }
     const ignored = Object.fromEntries(
-      validation.selectedItems
+      current.selectedItems
         .filter((item) => item.isDirectory && (item.ignoredFiles ?? 0) > 0)
         .map((item) => [item.path, { files: item.ignoredFiles ?? 0, bytes: item.ignoredBytes ?? 0 }])
     )
     setOperation({
       type,
-      entries: validation.selectedItems.map(toFileEntry),
-      guard: buildOperationGuard(groups, keeps, selected),
+      entries: current.selectedItems.map(toFileEntry),
+      guard: buildOperationGuard(groups, keeps, pathsToUse),
       ignored
     })
   }
 
-  const openOperation = (type: 'move' | 'delete') => {
-    if (!validation.valid) return
+  const openOperation = (type: 'move' | 'delete', paths?: string[]) => {
+    const current = paths ? validateCompareSelection(groups, keeps, paths) : validation
+    if (!current.valid) return
     // 第三組（僅部分條件吻合）勾選後要先額外確認
-    const tier3Count = validation.selectedItems.filter((item) => {
+    const tier3Count = current.selectedItems.filter((item) => {
       const group = groups.find((entry) => entry.items.some((row) => row.path === item.path))
       return group ? (tierOf[group.id] ?? 3) === 3 : false
     }).length
@@ -724,7 +727,55 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
       setTier3Pending({ type, count: tier3Count })
       return
     }
-    void performOperation(type)
+    void performOperation(type, paths)
+  }
+
+  /** 圖譜節點直接觸發移動／刪除：先同步勾選，再走既有安全流程 */
+  const runGraphOperation = (type: 'move' | 'delete', paths: string[]): void => {
+    setSelected(paths)
+    openOperation(type, paths)
+  }
+
+  /** 差異內容（同名區塊與圖譜共用） */
+  const renderGroupDifference = (group: CompareGroup): ReactElement | null => {
+    const analysis = analyzedResults[group.id]
+    if (!analysis?.groups?.[0]) {
+      return <div className="empty-state" style={{ padding: '4px 0' }}><small>{t('quickNoResultsHint')}</small></div>
+    }
+    const target = analysis.groups[0]
+    const hasAnyDiff = target.sources.some((s) => s.differences.length > 0)
+    if (!hasAnyDiff) {
+      return (
+        <div className="empty-state" style={{ padding: '8px 0' }}>
+          <span className="badge green">{t('groupDiffEqual')}</span>
+          <small>{t('groupDiffEqualHint')}</small>
+        </div>
+      )
+    }
+    return (
+      <div className="group-block-diff-inner">
+        {target.sources.map((source) => (
+          <div key={source.sourcePath} className="group-block-diff-source">
+            <strong title={source.sourcePath}>{source.sourcePath}</strong>
+            {source.differences.length > 0 ? (
+              <>
+                <span className="badge amber">{t('quickDifferenceCount', { count: source.differences.length })}</span>
+                {source.differences.slice(0, 20).map((entry) => (
+                  <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
+                    <span className={`badge ${entry.reason === 'unique' ? 'blue' : entry.reason === 'content' || entry.reason === 'type' ? 'red' : entry.reason === 'newer' ? 'green' : entry.reason === 'older' ? 'gray' : 'amber'}`} title={entry.message}>{t('quickDiffContent')}</span>
+                    <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
+                    {entry.size != null ? <small>{formatBytes(entry.size)}</small> : null}
+                    {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <span className="badge green">{t('groupDiffEqual')}</span>
+            )}
+          </div>
+        ))}
+      </div>
+    )
   }
 
   const confirmExtra = async (actions: Record<string, ExtraContentAction>, destination: string) => {
@@ -920,26 +971,21 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               </span>
             ) : null}
             <span className="toolbar-spacer" />
-            <button
-              className="btn small"
-              disabled={viewMode === 'path' && treeFolderKeys.length === 0}
-              onClick={() => {
-                if (viewMode === 'path') {
+            {viewMode === 'path' ? (
+              <button
+                className="btn small"
+                disabled={treeFolderKeys.length === 0}
+                onClick={() =>
                   setExpanded(
                     allExpanded
                       ? {}
                       : Object.fromEntries(treeFolderKeys.map((key) => [key, true]))
                   )
-                } else {
-                  // 同名区块下切换展开/收合 → 回到路径视图
-                  setViewMode('path')
                 }
-              }}
-            >
-              {viewMode === 'path'
-                ? allExpanded ? t('compareCollapseAll') : t('compareExpandAll')
-                : t('groupBlockViewPath')}
-            </button>
+              >
+                {allExpanded ? t('compareCollapseAll') : t('compareExpandAll')}
+              </button>
+            ) : null}
             <div className="view-switch">
               <button className={viewMode === 'group' ? 'active' : ''} onClick={() => setViewMode('group')}>{t('groupBlockViewGroup')}</button>
               <button className={viewMode === 'path' ? 'active' : ''} onClick={() => setViewMode('path')}>{t('groupBlockViewPath')}</button>
@@ -1065,6 +1111,12 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               onSetKeep={(g, i) => {
                 setKeeps((current) => ({ ...current, [g.id]: i.path }))
               }}
+              onMoveItem={(g, i) => runGraphOperation('move', [i.path])}
+              onDeleteItem={(g, i) => runGraphOperation('delete', [i.path])}
+              renderDifference={(groupId) => {
+                const group = groups.find((entry) => entry.id === groupId)
+                return group ? renderGroupDifference(group) : null
+              }}
               onAnalyzeFolder={runContentAnalysisOnly}
             />
           ) : viewMode === 'group' ? (
@@ -1180,46 +1232,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   </>
                 )
               }}
-              renderDifference={(group) => {
-                const analysis = analyzedResults[group.id]
-                if (!analysis?.groups?.[0]) {
-                  return <div className="empty-state" style={{ padding: '4px 0' }}><small>{t('quickNoResultsHint')}</small></div>
-                }
-                const target = analysis.groups[0]
-                const hasAnyDiff = target.sources.some((s) => s.differences.length > 0)
-                if (!hasAnyDiff) {
-                  return (
-                    <div className="empty-state" style={{ padding: '8px 0' }}>
-                      <span className="badge green">{t('groupDiffEqual')}</span>
-                      <small>{t('groupDiffEqualHint')}</small>
-                    </div>
-                  )
-                }
-                return (
-                  <div className="group-block-diff-inner">
-                    {target.sources.map((source) => (
-                      <div key={source.sourcePath} className="group-block-diff-source">
-                        <strong title={source.sourcePath}>{source.sourcePath}</strong>
-                        {source.differences.length > 0 ? (
-                          <>
-                            <span className="badge amber">{t('quickDifferenceCount', { count: source.differences.length })}</span>
-                            {source.differences.slice(0, 20).map((entry) => (
-                              <div key={`${entry.relativePath}-${entry.reason}`} className="group-block-diff-entry">
-                                <span className={`badge ${entry.reason === 'unique' ? 'blue' : entry.reason === 'content' || entry.reason === 'type' ? 'red' : entry.reason === 'newer' ? 'green' : entry.reason === 'older' ? 'gray' : 'amber'}`} title={entry.message}>{t('quickDiffContent')}</span>
-                                <span className="group-block-diff-path" title={entry.relativePath}>{entry.relativePath}</span>
-                                {entry.size != null ? <small>{formatBytes(entry.size)}</small> : null}
-                                {entry.mtime != null ? <small>{formatDate(entry.mtime)}</small> : null}
-                              </div>
-                            ))}
-                          </>
-                        ) : (
-                          <span className="badge green">{t('groupDiffEqual')}</span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )
-              }}
+              renderDifference={renderGroupDifference}
               expandedGroups={expandedDifferences}
               onToggleExpand={gbToggleDifference}
             />

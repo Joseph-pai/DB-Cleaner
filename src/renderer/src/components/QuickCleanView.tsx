@@ -948,6 +948,10 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                       }
                     }}
                     onAnalyzeFolder={runContentAnalysisOnly}
+                    renderDifference={(groupId) => {
+                      const group = groups.find((entry) => entry.id === groupId)
+                      return group ? gbRenderDifference(group) : null
+                    }}
                   />
                 ) : viewMode === 'group' ? (
                   <GroupBlockList
