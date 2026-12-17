@@ -19,8 +19,8 @@ const PREVIEW_LIMIT = 30
 
 export function QuickFolderDifferenceDialog({ analysis, onCancel, onConfirm }: Props): ReactElement {
   const { t } = useI18n()
-  const rows = analysis.groups.flatMap((group) =>
-    group.sources.map((source) => ({ groupId: group.id, keepPath: group.keepPath, source }))
+  const rows = (analysis?.groups ?? []).flatMap((group) =>
+    (group?.sources ?? []).map((source) => ({ groupId: group.id, keepPath: group.keepPath, source }))
   )
   const [actions, setActions] = useState<Record<string, QuickFolderDifferenceAction>>(() =>
     Object.fromEntries(rows.map((row) => [row.source.sourcePath, 'move' as QuickFolderDifferenceAction]))

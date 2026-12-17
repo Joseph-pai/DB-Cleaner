@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs'
 import { isAbsolute, parse, resolve, sep } from 'node:path'
 
 /** 正規化路徑；Windows 下轉小寫以支援不区分大小写比对 */
@@ -27,7 +28,13 @@ const WINDOWS_CRITICAL_PATHS = ['C:\\Windows', 'C:\\Program Files', 'C:\\Program
 
 /** 系統關鍵目錄與磁碟根目錄永久禁止修改 */
 export function isSystemProtectedPath(target: string, deviceRoots: string[] = []): boolean {
-  const normalized = normalizePath(target)
+  let resolvedTarget = target
+  try {
+    resolvedTarget = realpathSync(target)
+  } catch {
+    // 路徑尚未存在時退回原始路徑比對
+  }
+  const normalized = normalizePath(resolvedTarget)
   if (normalized === parse(normalized).root) return true
   if (deviceRoots.some((root) => normalizePath(root) === normalized)) return true
   const criticalPaths = process.platform === 'win32' ? WINDOWS_CRITICAL_PATHS : POSIX_CRITICAL_PATHS

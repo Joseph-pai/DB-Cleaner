@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { cp, lstat, mkdir, opendir, rename, rm, statfs } from 'node:fs/promises'
 import { basename, dirname, extname, join } from 'node:path'
 import type { ConflictPolicy, OperationItemResult } from '../shared/types'
@@ -95,10 +97,27 @@ export async function measureTree(target: string): Promise<TreeStats> {
   return { files, bytes }
 }
 
+async function fileSha256(target: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = createHash('sha256')
+    const stream = createReadStream(target)
+    stream.on('data', (chunk) => hash.update(chunk))
+    stream.on('end', () => resolve(hash.digest('hex')))
+    stream.on('error', reject)
+  })
+}
+
 async function verifyCopy(source: string, destination: string): Promise<void> {
   const [sourceStats, destinationStats] = await Promise.all([measureTree(source), measureTree(destination)])
   if (sourceStats.files !== destinationStats.files || sourceStats.bytes !== destinationStats.bytes) {
     throw new Error('複製驗證失敗：檔案數量或容量不一致')
+  }
+  const sourceInfo = await lstat(source)
+  if (sourceInfo.isFile()) {
+    const [srcHash, dstHash] = await Promise.all([fileSha256(source), fileSha256(destination)])
+    if (srcHash !== dstHash) {
+      throw new Error('複製驗證失敗：檔案內容雜湊不一致')
+    }
   }
 }
 

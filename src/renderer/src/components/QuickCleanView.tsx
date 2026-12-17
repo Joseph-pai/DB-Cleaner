@@ -39,6 +39,7 @@ import { GroupBlockList } from './GroupBlockList'
 import { GraphView } from './GraphView'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
+import { ErrorBoundary } from './ErrorBoundary'
 import { ResultTree } from './ResultTree'
 import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
 import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
@@ -1161,11 +1162,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         />
       ) : null}
       {differenceAnalysis ? (
-        <QuickFolderDifferenceDialog
-          analysis={differenceAnalysis}
-          onCancel={() => { setDifferenceAnalysis(null); setActiveCompareGroup(null) }}
-          onConfirm={confirmDifferences}
-        />
+        <ErrorBoundary onReset={() => { setDifferenceAnalysis(null); setActiveCompareGroup(null) }}>
+          <QuickFolderDifferenceDialog
+            analysis={differenceAnalysis}
+            onCancel={() => { setDifferenceAnalysis(null); setActiveCompareGroup(null) }}
+            onConfirm={confirmDifferences}
+          />
+        </ErrorBoundary>
       ) : null}
       {operation ? (
         <OperationDialog

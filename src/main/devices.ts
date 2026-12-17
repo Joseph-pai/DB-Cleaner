@@ -32,16 +32,18 @@ export function shouldSkipVolume(input: { readOnly: boolean; diskImage: boolean 
   return input.readOnly || input.diskImage
 }
 
-/** 由 diskutil 判斷掛載卷是否唯讀或為磁碟映像（DMG／ISO） */
-async function volumeTraits(path: string): Promise<{ readOnly: boolean; diskImage: boolean }> {
+/** 由 diskutil 判斷掛載卷是否唯讀、為磁碟映像（DMG／ISO）或內接磁碟 */
+async function volumeTraits(path: string): Promise<{ readOnly: boolean; diskImage: boolean; internal: boolean }> {
   try {
     const { stdout } = await execFileAsync('diskutil', ['info', path], { timeout: 3000 })
+    const internal = /Device Location:\s+Internal/i.test(stdout) && !/Removable Media:\s+(Yes|Removable)/i.test(stdout)
     return {
       readOnly: /Read-Only Volume:\s+Yes/i.test(stdout),
-      diskImage: /Disk Image/i.test(stdout)
+      diskImage: /Disk Image/i.test(stdout),
+      internal
     }
   } catch {
-    return { readOnly: false, diskImage: false }
+    return { readOnly: false, diskImage: false, internal: false }
   }
 }
 
@@ -66,12 +68,13 @@ async function listMacDevices(): Promise<DeviceInfo[]> {
       // 掛載的 DMG／唯讀安裝映像不列入，避免誤認為可清理的外接硬碟
       if (shouldSkipVolume(traits)) continue
       const stats = await volumeInfo(path)
+      const isLocal = traits.internal
       devices.push({
         id: path,
         name,
         path,
-        kind: 'removable',
-        removable: true,
+        kind: isLocal ? 'local' : 'removable',
+        removable: !isLocal,
         readOnly: traits.readOnly,
         ...stats
       })
