@@ -77,7 +77,10 @@ describe('quick folder difference analysis', () => {
     await utimes(join(source, 'zero'), sameDate, sameDate)
 
     const result = await analyzeQuickFolderDifferences(request)
-    expect(result.groups).toEqual([])
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].sources).toHaveLength(1)
+    expect(result.groups[0].sources[0].differences).toEqual([])
+    expect(result.groups[0].sources[0].keepOnly).toEqual([])
     expect(result.folderHashes[keep]).toMatch(/^[0-9a-f]{64}$/)
     expect(result.folderHashes[source]).toMatch(/^[0-9a-f]{64}$/)
     const snapshot = await snapshotQuickFolder(source)
@@ -106,7 +109,11 @@ describe('quick folder difference analysis', () => {
     await writeFile(join(keep, 'keep-only.txt'), 'safe')
 
     const result = await analyzeQuickFolderDifferences(request)
-    expect(result.groups).toEqual([])
+    expect(result.groups).toHaveLength(1)
+    expect(result.groups[0].sources).toHaveLength(1)
+    // 保留份獨有只進 keepOnly，不在 differences 裡，不會觸發搬移/刪除決策
+    expect(result.groups[0].sources[0].differences).toEqual([])
+    expect(result.groups[0].sources[0].keepOnly.length).toBeGreaterThan(0)
   })
 
   it('來源獨有項目需要決策，保留份獨有項目只列明細、不需搬移', async () => {
