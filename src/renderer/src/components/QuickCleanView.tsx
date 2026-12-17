@@ -37,7 +37,7 @@ import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 import { ResultTree } from './ResultTree'
 import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
 import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
-import { classifyGroup, contentModeFor, type SafetyTier } from '../../../shared/safety'
+import { classifyGroup, contentModeForTier, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -61,12 +61,12 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const saveSettings = useAppStore((state) => state.saveSettings)
   const reloadDir = useAppStore((state) => state.reloadDir)
   const [root, setRoot] = useState('')
-  /** 完整 SHA-256 模式：只有這個模式才可能落在第一組（絕對安全） */
-  const [detailed, setDetailed] = useState(false)
-  /** 比對深度由安全分組條件決定：有指紋條件就讀首尾 64KB，勾選完整模式才算 SHA-256 */
+  // 條件一決定掃描對象：檔案或資料夾擇一
+  const compareTarget = settings.safety.lastTarget ?? 'file'
+  /** 比對深度由條件二選中的組推導：SHA→完整、指紋→64KB、都没有→只比名稱 */
   const contentMode = useMemo(
-    () => contentModeFor(settings.safety, { file: true, folder: true }, detailed),
-    [settings.safety, detailed]
+    () => contentModeForTier(settings.safety, compareTarget, settings.safety.lastTier ?? 1),
+    [settings.safety, compareTarget]
   )
   const [resultDetailed, setResultDetailed] = useState(false)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
@@ -97,7 +97,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const operationNoticePrefixRef = useRef('')
   const jobRef = useRef<string | null>(null)
   const pendingCancelRef = useRef(false)
-  const detailedRef = useRef(contentMode === 'full')
+  const contentModeRef = useRef(contentMode)
   const { t } = useI18n()
   const tRef = useRef(t)
   tRef.current = t
@@ -112,7 +112,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
       jobRef.current = payload.jobId
       pendingCancelRef.current = false
       setResult(payload)
-      setResultDetailed(detailedRef.current)
+      setResultDetailed(contentModeRef.current === 'full')
       setStatus('done')
       setProgress(null)
       setResultsOpen(true)
@@ -292,7 +292,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     setAnalyzing(false)
     setScanIssue(null)
     pendingCancelRef.current = false
-    detailedRef.current = contentMode === 'full'
+    contentModeRef.current = contentMode
     jobRef.current = null
     try {
       const jobId = await window.api.startQuickClean({
@@ -300,6 +300,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         includeHidden,
         hashContent: contentMode === 'full',
         contentMode,
+        includeFiles: compareTarget === 'file',
+        includeFolders: compareTarget === 'folder',
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : []
       })
       jobRef.current = jobId
@@ -586,10 +588,6 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
           <input value={root} readOnly placeholder={t('quickChooseDevice')} title={root} aria-label={t('quickScopeLabel')} />
         </div>
         <div className="compare-options">
-          <label title={t('quickDetailedHint')}>
-            <input type="checkbox" checked={detailed} disabled={status === 'running'} onChange={(event) => setDetailed(event.target.checked)} />
-            {t('quickDetailed')}
-          </label>
           <span className="toolbar-spacer" />
           {status === 'running' ? (
             <button className="btn" onClick={() => {
@@ -602,7 +600,6 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         </div>
         <TierPanel
           config={settings.safety}
-          targets={{ file: true, folder: true }}
           disabled={status === 'running'}
           onChange={(next) => void saveSettings({ safety: next })}
         />

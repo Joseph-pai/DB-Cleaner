@@ -4,6 +4,7 @@ import {
   ancestorNames,
   classifyGroup,
   contentModeFor,
+  contentModeForTier,
   DEFAULT_SAFETY_CONFIG,
   groupFacts,
   normalizeName,
@@ -82,9 +83,17 @@ describe('classifyGroup 三組判定', () => {
     expect(classifyGroup(target, config).tier).not.toBe(1)
   })
 
-  it('指紋相同＋名稱與上層名稱部分相同＋日期一致 → 第二組', () => {
+  it('指紋相同但名稱不同 → 第三組（第二組要求名稱完全相同）', () => {
     const target = group('file', 'quick', [
       item('/a/photos/pic (1).jpg'),
+      item('/b/photos/pic.jpg')
+    ])
+    expect(classifyGroup(target, config).tier).toBe(3)
+  })
+
+  it('指紋相同＋名稱相同＋大小一致 → 第二組', () => {
+    const target = group('file', 'quick', [
+      item('/a/photos/pic.jpg'),
       item('/b/photos/pic.jpg')
     ])
     expect(classifyGroup(target, config).tier).toBe(2)
@@ -147,6 +156,13 @@ describe('groupFacts', () => {
   it('parentName 取上一層資料夾名稱', () => {
     expect(parentName('/abc/def/123')).toBe('def')
     expect(parentName('/abc/123/')).toBe('abc')
+  })
+
+  it('檔案大小一致會記錄在 facts', () => {
+    const same = groupFacts(group('file', 'quick', [item('/a/x.txt'), item('/b/x.txt')]))
+    expect(same.fileSizeEqual).toBe(true)
+    const differ = groupFacts(group('file', 'quick', [item('/a/x.txt'), item('/b/x.txt', { size: 99 })]))
+    expect(differ.fileSizeEqual).toBe(false)
   })
 
   it('可選擇上層名稱比對到第幾層', () => {
@@ -213,6 +229,20 @@ describe('contentModeFor 依條件決定讀取深度', () => {
   })
 })
 
+describe('contentModeForTier 由選中組推導深度', () => {
+  it('第一組 → 完整 SHA-256', () => {
+    expect(contentModeForTier(DEFAULT_SAFETY_CONFIG, 'file', 1)).toBe('full')
+  })
+
+  it('第二組 → 指紋 64KB', () => {
+    expect(contentModeForTier(DEFAULT_SAFETY_CONFIG, 'folder', 2)).toBe('quick')
+  })
+
+  it('第三組 → 只比名稱', () => {
+    expect(contentModeForTier(DEFAULT_SAFETY_CONFIG, 'file', 3)).toBe('none')
+  })
+})
+
 describe('sanitizeSafetyConfig', () => {
   it('損壞的設定回到預設值', () => {
     const repaired = sanitizeSafetyConfig({ file: 'bad', folder: null })
@@ -237,6 +267,15 @@ describe('sanitizeSafetyConfig', () => {
     expect(sanitizeSafetyConfig({ parentDepth: 99 }).parentDepth).toBe(10)
     expect(sanitizeSafetyConfig({ parentDepth: -3 }).parentDepth).toBe(0)
     expect(sanitizeSafetyConfig({}).parentDepth).toBe(1)
+  })
+
+  it('條件一／條件二的選擇被夾在合法值', () => {
+    const repaired = sanitizeSafetyConfig({ lastTarget: 'folder', lastTier: 3 })
+    expect(repaired.lastTarget).toBe('folder')
+    expect(repaired.lastTier).toBe(3)
+    const fallback = sanitizeSafetyConfig({ lastTarget: 'bad', lastTier: 99 })
+    expect(fallback.lastTarget).toBe('file')
+    expect(fallback.lastTier).toBe(1)
   })
 })
 

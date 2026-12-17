@@ -231,6 +231,10 @@ export interface QuickCleanRequest {
   hashContent: boolean
   /** 比對深度；提供時優先於 hashContent */
   contentMode?: CompareContentMode
+  /** 條件一：只比對檔案；預設 true */
+  includeFiles?: boolean
+  /** 條件一：只比對資料夾（含其子資料夾與檔案）；預設 true */
+  includeFolders?: boolean
   exclusions: string[]
 }
 

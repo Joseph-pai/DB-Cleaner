@@ -1,9 +1,9 @@
-import { useState, type ReactElement } from 'react'
+import { type ReactElement } from 'react'
 import {
   MAX_PARENT_DEPTH,
   SAFETY_TIERS,
   conditionsFor,
-  contentModeFor,
+  contentModeForTier,
   type ConditionKey,
   type SafetyConfig,
   type SafetyTier
@@ -30,9 +30,7 @@ const modeKeys: Record<'none' | 'quick' | 'full', TranslationKey> = {
   full: 'safetyModeFull'
 }
 
-const tierBadges: Record<SafetyTier, string> = { 1: 'green', 2: 'blue', 3: 'amber' }
-
-export const TIER_BADGE_CLASS = tierBadges
+export const TIER_BADGE_CLASS: Record<SafetyTier, string> = { 1: 'green', 2: 'blue', 3: 'amber' }
 
 export function tierNameKey(tier: SafetyTier): TranslationKey {
   return tierNames[tier]
@@ -40,35 +38,40 @@ export function tierNameKey(tier: SafetyTier): TranslationKey {
 
 interface TierPanelProps {
   config: SafetyConfig
-  /** 依使用者選擇的範圍自動減少條件：只選檔案就只顯示檔案三組 */
-  targets: { file: boolean; folder: boolean }
   disabled?: boolean
   onChange: (next: SafetyConfig) => void
 }
 
-/** 安全分三組的條件面板：每組可展開逐項勾選 */
-export function TierPanel({ config, targets, disabled = false, onChange }: TierPanelProps): ReactElement {
+/**
+ * 條件一（檔案／資料夾擇一）＋ 條件二（三組擇一）＋ 該組條件勾選區。
+ * 選擇與條件全部保存在 SafetyConfig，下次打開自動恢復最後一次的勾選。
+ */
+export function TierPanel({ config, disabled = false, onChange }: TierPanelProps): ReactElement {
   const { t } = useI18n()
-  const [open, setOpen] = useState<Record<string, boolean>>({})
-  const visible = (['file', 'folder'] as const).filter((target) => targets[target])
-  const mode = contentModeFor(config, targets)
+  const target = config.lastTarget ?? 'file'
+  const tier = config.lastTier ?? 1
+  const rule = config[target][tier - 1]
+  const mode = contentModeForTier(config, target, tier)
   const parentDepth = config.parentDepth ?? 1
 
-  const update = (
-    target: 'file' | 'folder',
-    index: number,
-    patch: { enabled?: boolean; conditions?: ConditionKey[] }
-  ) => {
-    const rules = config[target].map((rule, position) => (position === index ? { ...rule, ...patch } : rule))
-    onChange({ ...config, [target]: rules })
+  const setTarget = (next: 'file' | 'folder') => {
+    if (next === target) return
+    onChange({ ...config, lastTarget: next })
   }
 
-  const toggleCondition = (target: 'file' | 'folder', index: number, key: ConditionKey) => {
-    const rule = config[target][index]
+  const setTier = (next: SafetyTier) => {
+    if (next === tier) return
+    // 選中的組立即啟用（第三組預設關閉，選它就打開）
+    const rules = config[target].map((item, index) => (index === next - 1 ? { ...item, enabled: true } : item))
+    onChange({ ...config, lastTier: next, [target]: rules })
+  }
+
+  const toggleCondition = (key: ConditionKey) => {
     const conditions = rule.conditions.includes(key)
       ? rule.conditions.filter((item) => item !== key)
       : [...rule.conditions, key]
-    update(target, index, { conditions })
+    const rules = config[target].map((item, index) => (index === tier - 1 ? { ...item, conditions } : item))
+    onChange({ ...config, [target]: rules })
   }
 
   return (
@@ -91,67 +94,73 @@ export function TierPanel({ config, targets, disabled = false, onChange }: TierP
         </label>
         <span className="badge gray">{t('safetyModeLabel', { mode: t(modeKeys[mode]) })}</span>
       </div>
-      {visible.length === 0 ? <span className="empty-hint">{t('compareSelectSourcesFirst')}</span> : null}
-      {visible.map((target) => (
-        <div className="tier-group" key={target}>
-          <div className="tier-group-title">
-            {target === 'file' ? t('safetyFileGroup') : t('safetyFolderGroup')}
-          </div>
-          {SAFETY_TIERS.map((tier, index) => {
-            const rule = config[target][index]
-            const key = `${target}-${tier}`
-            const expanded = open[key] ?? false
+
+      <div className="tier-selector-row" role="radiogroup" aria-label={t('safetyTargetLabel')}>
+        <span className="tier-selector-label">{t('safetyTargetLabel')}</span>
+        <label>
+          <input
+            type="radio"
+            name="tier-target"
+            checked={target === 'file'}
+            disabled={disabled}
+            onChange={() => setTarget('file')}
+          />
+          {t('safetyTargetFiles')}
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="tier-target"
+            checked={target === 'folder'}
+            disabled={disabled}
+            onChange={() => setTarget('folder')}
+          />
+          {t('safetyTargetFolders')}
+        </label>
+      </div>
+
+      <div className="tier-selector-row" role="radiogroup" aria-label={t('safetyTierLabel')}>
+        <span className="tier-selector-label">{t('safetyTierLabel')}</span>
+        {SAFETY_TIERS.map((item) => (
+          <label key={item} className="tier-mode" title={t(tierHints[item])}>
+            <input
+              type="radio"
+              name="tier-mode"
+              checked={tier === item}
+              disabled={disabled}
+              onChange={() => setTier(item)}
+            />
+            <span className={`badge ${TIER_BADGE_CLASS[item]}`}>{t(tierNames[item])}</span>
+          </label>
+        ))}
+      </div>
+
+      <div className="tier-group">
+        <div className="tier-group-title">
+          {target === 'file' ? t('safetyFileGroup') : t('safetyFolderGroup')}
+          <span className="empty-hint">{t(tierHints[tier])}</span>
+        </div>
+        <div className="tier-conditions">
+          {conditionsFor(target).map((condition) => {
+            const isParent = condition.key === 'parentExact' || condition.key === 'parentPartial'
             return (
-              <div className={`tier-row tier-${tier}`} key={key}>
-                <div className="tier-row-head">
-                  <label className="tier-enable">
-                    <input
-                      type="checkbox"
-                      checked={rule.enabled}
-                      disabled={disabled || tier !== 3}
-                      title={tier === 3 ? t('safetyTier3Hint') : t(tierHints[tier])}
-                      onChange={(event) => update(target, index, { enabled: event.target.checked })}
-                    />
-                    <span className={`badge ${tierBadges[tier]}`}>{t(tierNames[tier])}</span>
-                  </label>
-                  <span className="empty-hint">{t(tierHints[tier])}</span>
-                  <span className="toolbar-spacer" />
-                  <button
-                    className={`btn small${expanded ? ' active' : ''}`}
-                    onClick={() => setOpen((current) => ({ ...current, [key]: !expanded }))}
-                  >
-                    <Icon name="chevron" className="sm" />
-                    {`${t('safetyConditions')}（${rule.conditions.length}）`}
-                  </button>
-                </div>
-                {expanded ? (
-                  <div className="tier-conditions">
-                    {conditionsFor(target).map((condition) => {
-                      const isParent =
-                        condition.key === 'parentExact' || condition.key === 'parentPartial'
-                      return (
-                        <label
-                          key={condition.key}
-                          className={`tier-condition role-${condition.role}`}
-                          title={isParent && parentDepth === 0 ? t('safetyParentDepthHint') : undefined}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={rule.conditions.includes(condition.key)}
-                            disabled={disabled || (isParent && parentDepth === 0)}
-                            onChange={() => toggleCondition(target, index, condition.key)}
-                          />
-                          {t(condition.labelKey)}
-                        </label>
-                      )
-                    })}
-                  </div>
-                ) : null}
-              </div>
+              <label
+                key={condition.key}
+                className={`tier-condition role-${condition.role}`}
+                title={isParent && parentDepth === 0 ? t('safetyParentDepthHint') : undefined}
+              >
+                <input
+                  type="checkbox"
+                  checked={rule.conditions.includes(condition.key)}
+                  disabled={disabled || (isParent && parentDepth === 0)}
+                  onChange={() => toggleCondition(condition.key)}
+                />
+                {t(condition.labelKey)}
+              </label>
             )
           })}
         </div>
-      ))}
+      </div>
     </div>
   )
 }

@@ -15,8 +15,7 @@ import type {
   CompareResult,
   FileEntry,
   OperationGuard,
-  OperationGuardItem,
-  SameNameCompareResult
+  OperationGuardItem
 } from '../../../shared/types'
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
@@ -51,9 +50,8 @@ import { ResultTree } from './ResultTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { ExtraContentDialog } from './ExtraContentDialog'
-import { SameNameComparePanel } from './SameNameComparePanel'
 import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
-import { classifyGroup, contentModeFor, type SafetyTier } from '../../../shared/safety'
+import { classifyGroup, contentModeForTier, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -141,33 +139,18 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     cwd ? { includes: [{ path: cwd, isDirectory: true }], excludes: [] } : emptyCompareSelection
   )
   const [targetSelection, setTargetSelection] = useState<CompareSelection>(emptyCompareSelection)
-  // 檔案、資料夾與同名資料夾比對是基本行為，固定開啟，不再提供開關
-  const includeFiles = true
-  const includeFolders = true
+  // 條件一決定掃描對象：檔案或資料夾擇一
+  const compareTarget = safetyConfig.lastTarget ?? 'file'
+  const includeFiles = compareTarget === 'file'
+  const includeFolders = compareTarget === 'folder'
   const sameFolderName = true
   const [includeHidden, setIncludeHidden] = useState(false)
   const [maxDepth, setMaxDepth] = useState<number | null>(null)
-  /** 完整 SHA-256 模式：只有這個模式才可能落在第一組（絕對安全） */
-  const [detailed, setDetailed] = useState(false)
-  /** 依使用者勾選的範圍減少條件：只選檔案就只顯示 13 項、只選資料夾就只顯示 19 項 */
-  const safetyTargets = useMemo(() => {
-    const includes = [...sourceSelection.includes, ...targetSelection.includes]
-    const hasFile = includes.some((item) => !item.isDirectory)
-    const hasFolder = includes.some((item) => item.isDirectory)
-    if (!hasFile && !hasFolder) return { file: true, folder: true }
-    return { file: hasFile, folder: hasFolder }
-  }, [sourceSelection, targetSelection])
-  /** 比對深度由安全分組條件決定：有指紋條件就讀首尾 64KB，勾選完整模式才算 SHA-256 */
+  /** 比對深度由條件二選中的組推導：SHA→完整、指紋→64KB、都没有→只比名稱 */
   const contentMode = useMemo(
-    () => contentModeFor(safetyConfig, safetyTargets, detailed),
-    [safetyConfig, safetyTargets, detailed]
+    () => contentModeForTier(safetyConfig, compareTarget, safetyConfig.lastTier ?? 1),
+    [safetyConfig, compareTarget]
   )
-  /** 同名資料夾比對：預設模式，只列目標側同名項目，可展開逐項勾選 */
-  const [sameNameMode, setSameNameMode] = useState(true)
-  const [sameNameStatus, setSameNameStatus] = useState<'idle' | 'running' | 'done' | 'error'>('idle')
-  const [sameNameResult, setSameNameResult] = useState<SameNameCompareResult | null>(null)
-  const [sameNameOpen, setSameNameOpen] = useState(false)
-  const [sameNameKey, setSameNameKey] = useState(0)
   const [status, setStatus] = useState<'idle' | 'running' | 'done' | 'error' | 'cancelled'>('idle')
   const [progress, setProgress] = useState<CompareProgress | null>(null)
   const [result, setResult] = useState<CompareResult | null>(null)
@@ -558,47 +541,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     }
   }
 
-  const runSameName = async () => {
-    const sourceRoot =
-      sourceSelection.includes.length === 1 && sourceSelection.includes[0].isDirectory
-        ? sourceSelection.includes[0].path
-        : null
-    const targetRoot =
-      targetSelection.includes.length === 1 && targetSelection.includes[0].isDirectory
-        ? targetSelection.includes[0].path
-        : null
-    if (!sourceRoot || !targetRoot) {
-      setError(t('sameNameNeedSingleRoot'))
-      return
-    }
-    setError('')
-    setNotice('')
-    setSameNameResult(null)
-    setSameNameStatus('running')
-    setSameNameOpen(true)
-    try {
-      const result = await window.api.compareSameName({
-        sourceRoot,
-        targetRoot,
-        includeHidden,
-        exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : []
-      })
-      setSameNameResult(result)
-      setSameNameKey((current) => current + 1)
-      setSameNameStatus('done')
-    } catch (cause) {
-      setSameNameStatus('error')
-      setError((cause as Error).message)
-    }
-  }
-  const runSameNameRef = useRef(runSameName)
-  runSameNameRef.current = runSameName
-
   const start = () => {
-    if (sameNameMode) {
-      void runSameName()
-      return
-    }
     runCompare(
       scopePaths,
       {
@@ -781,13 +724,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         ) : null}
         <div className="setup-label">{t('compareOptionsLabel')}</div>
         <div className="compare-options">
-          <span className="compare-mode">
-            <label><input type="checkbox" checked={sameNameMode} onChange={(event) => setSameNameMode(event.target.checked)} />{t('compareSameNameMode')}</label>
-          </span>
           <label><input type="checkbox" checked={includeHidden} onChange={(event) => setIncludeHidden(event.target.checked)} />{t('compareIncludeHidden')}</label>
-          <label title={t('compareVerifyHint')}>
-            <input type="checkbox" checked={detailed} onChange={(event) => setDetailed(event.target.checked)} />{t('compareModeFull')}
-          </label>
           <select
             className="compact-select"
             value={maxDepth === null ? 'all' : String(maxDepth)}
@@ -808,11 +745,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               <Icon name="scan" className="sm" />{t('compareStart')}
             </button>
           )}
-          {sameNameResult && !sameNameOpen ? (
-            <button className="btn" onClick={() => setSameNameOpen(true)}>
-              {t('compareViewResults')}
-            </button>
-          ) : null}
           {result && !resultsOpen ? (
             <button className="btn" onClick={() => setResultsOpen(true)}>
               {t('compareViewResults')}
@@ -821,7 +753,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         </div>
         <TierPanel
           config={safetyConfig}
-          targets={safetyTargets}
           disabled={status === 'running'}
           onChange={(next) => void saveSettings({ safety: next })}
         />
@@ -856,18 +787,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         </div>
       ) : null}
 
-      {sameNameStatus === 'running' ? (
-        <div className="compare-progress-box">
-          <span className="status-dot running" />
-          <strong>{t('sameNameRunning')}</strong>
-          <div className="compare-progress-track">
-            <div style={{ width: '30%' }} />
-          </div>
-        </div>
-      ) : null}
-
       {status === 'idle' || status === 'cancelled' || (status === 'done' && groups.length === 0) ? (
-        sameNameMode ? null : (
         <div className="compare-results">
           <div className="empty-state">
             <Icon name={status === 'cancelled' ? 'refresh' : status === 'done' ? 'check' : 'scan'} />
@@ -889,7 +809,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             </span>
           </div>
         </div>
-        )
       ) : null}
 
       {result && resultsOpen ? (
@@ -1185,34 +1104,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         </div>
       ) : null}
 
-      {sameNameResult && sameNameOpen ? (
-        <div className="result-modal-backdrop">
-          <div className="result-modal same-name-modal" role="dialog" aria-modal="true" aria-label={t('sameNameTitle')}>
-            <div className="result-modal-head">
-              <Icon name="scan" />
-              <strong>{t('sameNameTitle')}</strong>
-              <span
-                className="result-scope"
-                title={`${sameNameResult.sourceRoot}\n${sameNameResult.targetRoot}`}
-              >
-                {`${humanPathName(sameNameResult.sourceRoot)} → ${humanPathName(sameNameResult.targetRoot)}`}
-              </span>
-              <span className="toolbar-spacer" />
-              <button className="btn small" onClick={() => setSameNameOpen(false)}>
-                {t('compareCloseResults')}
-              </button>
-            </div>
-            <div className="result-modal-body">
-              <SameNameComparePanel
-                key={sameNameKey}
-                result={sameNameResult}
-                onDelete={(entries, guard) => setOperation({ type: 'delete', entries, guard, ignored: {} })}
-              />
-            </div>
-          </div>
-        </div>
-      ) : null}
-
       {extraDialog ? (
         <ExtraContentDialog
           folders={extraDialog}
@@ -1242,14 +1133,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           onClose={() => setOperation(null)}
           onCompleted={(message) => {
             setNotice(t('compareClearedNotice', { message }))
-            if (sameNameMode) {
-              setSameNameOpen(false)
-              setSameNameResult(null)
-              setSameNameStatus('idle')
-              void reloadDir()
-              void runSameNameRef.current()
-              return
-            }
             setResult(null)
             setResultsOpen(false)
             setSelected([])
