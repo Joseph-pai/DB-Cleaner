@@ -36,6 +36,7 @@ import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { Icon } from './Icon'
 import { GroupBlockList } from './GroupBlockList'
+import { GraphView } from './GraphView'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 import { ResultTree } from './ResultTree'
@@ -135,8 +136,8 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
   const [upgrading, setUpgrading] = useState(false)
   /** 樹狀結果的資料夾展開狀態；未設定時預設展開 */
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
-  /** 同名區塊/路徑樹狀視圖切換 */
-  const [viewMode, setViewMode] = useState<'group' | 'path'>('group')
+  /** 同名區塊/路徑樹狀/圖譜視圖切換 */
+  const [viewMode, setViewMode] = useState<'group' | 'path' | 'graph'>('group')
   /** 同名區塊中，哪些群組的差異內容已展開 */
   const [expandedDifferences, setExpandedDifferences] = useState<Record<string, boolean>>({})
   const operationGroupsRef = useRef<string[]>([])
@@ -878,6 +879,12 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     >
                       {t('groupBlockViewPath')}
                     </button>
+                    <button
+                      className={`type-chip${viewMode === 'graph' ? ' active' : ''}`}
+                      onClick={() => setViewMode('graph')}
+                    >
+                      {t('groupBlockViewGraph')}
+                    </button>
                   </div>
                   {viewMode === 'path' ? (
                     <button
@@ -919,6 +926,29 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
                     <strong>{t('compareNoFilterGroups')}</strong>
                     <span>{t('quickNoFilterHint')}</span>
                   </div>
+                ) : viewMode === 'graph' ? (
+                  <GraphView
+                    groups={visibleGroups}
+                    isItemChecked={gbIsItemChecked}
+                    isItemKept={(group, item) => effectiveKeeps[group.id] === item.path}
+                    onToggleItem={(group, item, checked) => {
+                      if (effectiveKeeps[group.id] === item.path) return
+                      if (checked && !selectedGroups.includes(group.id)) {
+                        setSelectedGroups((current) => [...current, group.id])
+                      } else if (!checked) {
+                        // 把该 group 下除 keep 外的所有 item 都从 selectedGroups 取消
+                        // （QuickClean 的 selectedGroups 是 group 级别的勾選）
+                        // 简单处理：若要取消单个 item，我们把整个 group 从 selectedGroups 移除
+                        // —— 让用户通过"全选/全部清除"重新选择。单个 item 取消在 clean 模式下比较少见。
+                        setSelectedGroups((current) => current.filter((id) => id !== group.id))
+                      } else {
+                        if (!selectedGroups.includes(group.id)) {
+                          setSelectedGroups((current) => [...current, group.id])
+                        }
+                      }
+                    }}
+                    onAnalyzeFolder={runContentAnalysisOnly}
+                  />
                 ) : viewMode === 'group' ? (
                   <GroupBlockList
                     groups={visibleGroups}

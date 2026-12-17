@@ -48,6 +48,7 @@ import { useAppStore } from '../store'
 import { useI18n } from '../i18n'
 import { CompareTree } from './CompareTree'
 import { GroupBlockList } from './GroupBlockList'
+import { GraphView } from './GraphView'
 import { ResultTree } from './ResultTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
@@ -181,8 +182,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   /** 使用者按下驗證後才產生的深度比對結果 */
   const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
   const [verifying, setVerifying] = useState(false)
-  /** 同名區塊 / 路徑樹狀視圖切換；預設路徑樹狀（保持原有行為） */
-  const [viewMode, setViewMode] = useState<'group' | 'path'>('path')
+  /** 同名區塊 / 路徑樹狀 / 圖譜視圖切換；預設路徑樹狀（保持原有行為） */
+  const [viewMode, setViewMode] = useState<'group' | 'path' | 'graph'>('path')
   /** 資料夾差異分析快取（每個 group 一份） */
   const [analyzedResults, setAnalyzedResults] = useState<Record<string, QuickFolderAnalysisResult>>({})
   /** 正在跑分析的 group */
@@ -942,6 +943,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             <div className="view-switch">
               <button className={viewMode === 'group' ? 'active' : ''} onClick={() => setViewMode('group')}>{t('groupBlockViewGroup')}</button>
               <button className={viewMode === 'path' ? 'active' : ''} onClick={() => setViewMode('path')}>{t('groupBlockViewPath')}</button>
+              <button className={viewMode === 'graph' ? 'active' : ''} onClick={() => setViewMode('graph')}>{t('groupBlockViewGraph')}</button>
             </div>
           </div>
           <div className="filter-bar">
@@ -1054,7 +1056,18 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
           </div>
         ) : null}
         {visibleGroups.length > 0 ? (
-          viewMode === 'group' ? (
+          viewMode === 'graph' ? (
+            <GraphView
+              groups={visibleGroups.map(({ group }) => group)}
+              isItemChecked={gbIsItemChecked}
+              isItemKept={(g, i) => keeps[g.id] === i.path}
+              onToggleItem={gbToggleItem}
+              onSetKeep={(g, i) => {
+                setKeeps((current) => ({ ...current, [g.id]: i.path }))
+              }}
+              onAnalyzeFolder={runContentAnalysisOnly}
+            />
+          ) : viewMode === 'group' ? (
             <GroupBlockList
               groups={visibleGroups.map(({ group }) => group)}
               isItemChecked={gbIsItemChecked}

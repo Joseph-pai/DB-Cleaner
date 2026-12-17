@@ -571,6 +571,33 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
   color: #59667a;
 }
 
+/* 圖譜視圖 */
+.graph-view { display: flex; flex-direction: column; min-height: 420px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f8fafc; }
+.graph-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: #fff; }
+.graph-search { flex: 1; max-width: 280px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.graph-search:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12); }
+.graph-canvas { flex: 1; position: relative; overflow: hidden; min-height: 420px; touch-action: none; }
+.graph-canvas svg { display: block; width: 100%; height: 100%; }
+.graph-ctx-menu {
+  position: fixed; z-index: 1000; background: #fff; border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 0; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18); font-size: 12px; min-width: 140px;
+}
+.graph-ctx-menu button {
+  display: block; width: 100%; padding: 6px 14px; text-align: left; background: none; border: none;
+  cursor: pointer; font-size: 12px; color: #1f2937;
+}
+.graph-ctx-menu button:hover { background: #f1f5f9; }
+.graph-legend { display: flex; flex-wrap: wrap; gap: 14px; padding: 8px 12px; border-top: 1px solid var(--line); background: #fff; font-size: 11px; color: #64748b; }
+.graph-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #334155; }
+
+/* 視圖切換按鈕 */
+.view-switch { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.view-switch button {
+  padding: 4px 12px; border: none; background: #fff; font-size: 12px; cursor: pointer; color: #475569;
+}
+.view-switch button.active { background: var(--blue); color: #fff; }
+
 /* 安全分三組的條件面板 */
 .tier-panel {
   display: flex;
