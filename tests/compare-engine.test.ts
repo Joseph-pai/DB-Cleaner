@@ -278,14 +278,11 @@ describe('compareRoots 來源與目標', () => {
 
     expect(result.groups).toHaveLength(1)
     const [group] = result.groups
-    // 結果同時列來源與目標項目，讓用戶可確認跨側對應；目標內部重複也會列出
-    expect(group.items.some((item) => item.side === 'source')).toBe(true)
-    expect(group.items.some((item) => item.side === 'target')).toBe(true)
+    // 結果只列目標項目，來源僅作為保留基準
+    expect(group.items).toHaveLength(2)
+    expect(group.items.every((item) => item.side === 'target')).toBe(true)
     expect(result.sourceRoots).toEqual([source])
     expect(result.targetRoots).toEqual([target])
-    // 只存在於目標的兩個同名檔案（d.txt）不應成為比對結果
-    const dOnly = result.groups.flatMap((g) => g.items).filter((i) => i.path.endsWith('d.txt'))
-    expect(dOnly).toHaveLength(0)
   })
 
   it('來源位於目標內時仍以來源身分參與比對', async () => {
@@ -305,11 +302,10 @@ describe('compareRoots 來源與目標', () => {
     })
 
     expect(result.excludedSources).toEqual([])
-    // 巢狀來源本身不重複掃描（避免同一份檔案被當成自己重複）；結果同時顯示來源與目標側
+    // 巢狀來源本身不重複掃描（避免同一份檔案被當成自己重複），只顯示目標側的其他副本
     const group = result.groups.find((item) => item.items.some((entry) => entry.path === other))
     expect(group).toBeTruthy()
-    const paths = group!.items.map((entry) => entry.path).sort()
-    expect(paths).toEqual([nested, other].sort())
+    expect(group!.items.map((entry) => entry.path)).toEqual([other])
   })
 
   it('來源與目標是同一個資料夾時仍能找出重複', async () => {
@@ -329,6 +325,7 @@ describe('compareRoots 來源與目標', () => {
     // 同路徑同時是 source 也是 target，會被兩側獨立掃描
     const group = result.groups.find((item) => item.items.length >= 2)
     expect(group).toBeTruthy()
+    expect(group!.items.every((item) => item.side === 'target')).toBe(true)
   })
 
   it('來源位於目標內時不會把同一份檔案當成自己的重複', async () => {
@@ -346,6 +343,78 @@ describe('compareRoots 來源與目標', () => {
 
     const paths = result.groups.flatMap((group) => group.items.map((item) => item.path))
     expect(paths).not.toContain(join(nested, 'only.txt'))
+  })
+})
+
+describe('compareRoots 下層層數', () => {
+  it('資料夾模式層數 1 時只顯示目標根目錄第一層的資料夾', async () => {
+    const source = join(root, 'src')
+    const target = join(root, 'dst')
+    await mkdir(join(source, '網站'), { recursive: true })
+    await mkdir(join(source, 'deep'), { recursive: true })
+    await mkdir(join(target, '網站'), { recursive: true })
+    await mkdir(join(target, '包裝', 'deep'), { recursive: true })
+    await writeFile(join(source, '網站', 'a.txt'), 'x')
+    await writeFile(join(target, '網站', 'a.txt'), 'x')
+    await writeFile(join(source, 'deep', 'b.txt'), 'y')
+    await writeFile(join(target, '包裝', 'deep', 'b.txt'), 'y')
+
+    const shallow = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFiles: false,
+      includeFolders: true,
+      contentMode: 'none',
+      subDepth: 1
+    })
+    expect(shallow.groups.flatMap((group) => group.items.map((item) => item.path)).sort()).toEqual([
+      join(target, '網站')
+    ])
+
+    const all = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFiles: false,
+      includeFolders: true,
+      contentMode: 'none'
+    })
+    expect(all.groups.flatMap((group) => group.items.map((item) => item.path)).sort()).toEqual(
+      [join(target, '包裝', 'deep'), join(target, '網站')].sort()
+    )
+  })
+
+  it('檔案模式未指定層數時全部比對，指定 1 層時只留根目錄檔案', async () => {
+    const source = join(root, 'fsrc')
+    const target = join(root, 'fdst')
+    await mkdir(join(source, 'sub'), { recursive: true })
+    await mkdir(join(target, 'sub'), { recursive: true })
+    await writeFile(join(source, 'root.txt'), 'same')
+    await writeFile(join(target, 'root.txt'), 'same')
+    await writeFile(join(source, 'sub', 'nested.txt'), 'same')
+    await writeFile(join(target, 'sub', 'nested.txt'), 'same')
+
+    const all = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFiles: true,
+      includeFolders: false,
+      contentMode: 'full'
+    })
+    expect(all.groups.flatMap((group) => group.items.map((item) => item.path)).sort()).toEqual(
+      [join(target, 'root.txt'), join(target, 'sub', 'nested.txt')].sort()
+    )
+
+    const shallow = await compareRoots([source, target], {
+      sourceRoots: [source],
+      targetRoots: [target],
+      includeFiles: true,
+      includeFolders: false,
+      contentMode: 'full',
+      subDepth: 1
+    })
+    expect(shallow.groups.flatMap((group) => group.items.map((item) => item.path))).toEqual([
+      join(target, 'root.txt')
+    ])
   })
 })
 
@@ -501,10 +570,9 @@ describe('verifyCompareTargets 深度驗證', () => {
 
     expect(result.groups).toHaveLength(1)
     const group = result.groups[0]
-    // 來源與目標現在都在 items 裡，referenceItems 留給受保護項目
-    expect(group.items.map((item) => item.path).sort()).toEqual([sourceFile, targetFile].sort())
-    expect(group.referenceItems ?? []).toHaveLength(0)
-    const paths = group.items.map((item) => item.path)
+    expect(group.items.map((item) => item.path)).toEqual([targetFile])
+    expect(group.referenceItems?.map((item) => item.path)).toEqual([sourceFile])
+    const paths = [...(group.referenceItems ?? []), ...group.items].map((item) => item.path)
     const verified = await verifyCompareTargets([{ id: group.id, kind: group.kind, paths }])
     expect(verified[0].identical).toBe(true)
 

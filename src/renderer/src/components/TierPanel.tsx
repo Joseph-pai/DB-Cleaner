@@ -1,9 +1,10 @@
 import { type ReactElement } from 'react'
 import {
-  MAX_PARENT_DEPTH,
+  MAX_SUB_DEPTH,
   SAFETY_TIERS,
   conditionsFor,
   contentModeForTier,
+  subDepthFor,
   type ConditionKey,
   type SafetyConfig,
   type SafetyTier
@@ -52,7 +53,14 @@ export function TierPanel({ config, disabled = false, onChange }: TierPanelProps
   const tier = config.lastTier ?? 1
   const rule = config[target][tier - 1]
   const mode = contentModeForTier(config, target, tier)
-  const parentDepth = config.parentDepth ?? 1
+  const subDepth = subDepthFor(config, target)
+
+  const setSubDepth = (value: number) => {
+    onChange({
+      ...config,
+      ...(target === 'file' ? { subDepthFile: value } : { subDepthFolder: value })
+    })
+  }
 
   const setTarget = (next: 'file' | 'folder') => {
     if (next === target) return
@@ -78,17 +86,17 @@ export function TierPanel({ config, disabled = false, onChange }: TierPanelProps
     <div className="tier-panel">
       <div className="tier-panel-head">
         <strong>{t('safetyTitle')}</strong>
-        <label className="tier-depth" title={t('safetyParentDepthHint')}>
-          {t('safetyParentDepth')}
+        <label className="tier-depth" title={t('safetySubDepthHint')}>
+          {t('safetySubDepth')}
           <select
             className="compact-select"
-            value={parentDepth}
+            value={subDepth}
             disabled={disabled}
-            onChange={(event) => onChange({ ...config, parentDepth: Number(event.target.value) })}
+            onChange={(event) => setSubDepth(Number(event.target.value))}
           >
-            <option value={0}>{t('safetyParentDepthNone')}</option>
-            {Array.from({ length: MAX_PARENT_DEPTH }, (_, index) => index + 1).map((level) => (
-              <option value={level} key={level}>{t('safetyParentDepthLevel', { count: level })}</option>
+            <option value={0}>{t('safetySubDepthAll')}</option>
+            {Array.from({ length: MAX_SUB_DEPTH }, (_, index) => index + 1).map((level) => (
+              <option value={level} key={level}>{t('safetySubDepthLevel', { count: level })}</option>
             ))}
           </select>
         </label>
@@ -141,24 +149,17 @@ export function TierPanel({ config, disabled = false, onChange }: TierPanelProps
           <span className="empty-hint">{t(tierHints[tier])}</span>
         </div>
         <div className="tier-conditions">
-          {conditionsFor(target).map((condition) => {
-            const isParent = condition.key === 'parentExact' || condition.key === 'parentPartial'
-            return (
-              <label
-                key={condition.key}
-                className={`tier-condition role-${condition.role}`}
-                title={isParent && parentDepth === 0 ? t('safetyParentDepthHint') : undefined}
-              >
-                <input
-                  type="checkbox"
-                  checked={rule.conditions.includes(condition.key)}
-                  disabled={disabled || (isParent && parentDepth === 0)}
-                  onChange={() => toggleCondition(condition.key)}
-                />
-                {t(condition.labelKey)}
-              </label>
-            )
-          })}
+          {conditionsFor(target).map((condition) => (
+            <label key={condition.key} className={`tier-condition role-${condition.role}`}>
+              <input
+                type="checkbox"
+                checked={rule.conditions.includes(condition.key)}
+                disabled={disabled}
+                onChange={() => toggleCondition(condition.key)}
+              />
+              {t(condition.labelKey)}
+            </label>
+          ))}
         </div>
       </div>
     </div>

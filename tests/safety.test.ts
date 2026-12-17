@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import type { CompareGroup, CompareItem, CompareHashKind } from '../src/shared/types'
 import {
-  ancestorNames,
   classifyGroup,
   contentModeFor,
   contentModeForTier,
   DEFAULT_SAFETY_CONFIG,
   groupFacts,
   normalizeName,
-  parentName,
   sanitizeSafetyConfig,
+  subDepthFor,
   tierCounts,
   type SafetyConfig
 } from '../src/shared/safety'
 
-function item(path: string, options: { size?: number; mtime?: number; members?: number } = {}): CompareItem {
+function item(
+  path: string,
+  options: { size?: number; mtime?: number; members?: number; relParents?: string[] } = {}
+): CompareItem {
   const name = path.split('/').filter(Boolean).pop() ?? path
   const members = Array.from({ length: options.members ?? 0 }, (_, index) => ({
     relativePath: `file-${index}`,
@@ -31,6 +33,7 @@ function item(path: string, options: { size?: number; mtime?: number; members?: 
     mtime: options.mtime ?? 1_000_000,
     isDirectory: members.length > 0,
     side: 'source',
+    relParents: options.relParents ?? [],
     members
   }
 }
@@ -153,11 +156,6 @@ describe('classifyGroup 三組判定', () => {
 })
 
 describe('groupFacts', () => {
-  it('parentName 取上一層資料夾名稱', () => {
-    expect(parentName('/abc/def/123')).toBe('def')
-    expect(parentName('/abc/123/')).toBe('abc')
-  })
-
   it('檔案大小一致會記錄在 facts', () => {
     const same = groupFacts(group('file', 'quick', [item('/a/x.txt'), item('/b/x.txt')]))
     expect(same.fileSizeEqual).toBe(true)
@@ -165,22 +163,34 @@ describe('groupFacts', () => {
     expect(differ.fileSizeEqual).toBe(false)
   })
 
-  it('可選擇上層名稱比對到第幾層', () => {
-    expect(ancestorNames('/x/abc/123', 1)).toEqual(['abc'])
-    expect(ancestorNames('/x/abc/123', 2)).toEqual(['abc', 'x'])
-    expect(ancestorNames('/x/abc/123', 0)).toEqual([])
+  it('下層資料夾名稱相同才算吻合', () => {
+    const same = group('file', 'quick', [
+      item('/x/docs/a.txt', { relParents: ['docs'] }),
+      item('/y/docs/a.txt', { relParents: ['docs'] })
+    ])
+    expect(groupFacts(same).subExact).toBe(true)
+    expect(groupFacts(same).subPartial).toBe(true)
+
+    const differ = group('file', 'quick', [
+      item('/x/docs/a.txt', { relParents: ['docs'] }),
+      item('/y/other/a.txt', { relParents: ['other'] })
+    ])
+    expect(groupFacts(differ).subExact).toBe(false)
+    expect(groupFacts(differ).subPartial).toBe(false)
   })
 
-  it('層數越深越嚴格：第 2 層不同時上層名稱不再相同', () => {
-    const one = group('file', 'quick', [item('/x/abc/a.txt'), item('/y/abc/a.txt')])
-    expect(groupFacts(one, 1).parentExact).toBe(true)
-    expect(groupFacts(one, 2).parentExact).toBe(false)
+  it('下層名稱部分相同允許副本後綴差異', () => {
+    const near = group('file', 'quick', [
+      item('/x/docs 拷貝/a.txt', { relParents: ['docs 拷貝'] }),
+      item('/y/docs/a.txt', { relParents: ['docs'] })
+    ])
+    expect(groupFacts(near).subExact).toBe(false)
+    expect(groupFacts(near).subPartial).toBe(true)
   })
 
-  it('層數設為 0 時不比對上層名稱', () => {
-    const one = group('file', 'quick', [item('/x/abc/a.txt'), item('/y/abc/a.txt')])
-    expect(groupFacts(one, 0).parentExact).toBe(true)
-    expect(groupFacts(one, 0).parentPartial).toBe(true)
+  it('根目錄下的項目下層名稱為空且視為相同', () => {
+    const root = group('file', 'quick', [item('/x/a.txt'), item('/y/a.txt')])
+    expect(groupFacts(root).subExact).toBe(true)
   })
 
   it('檔案不套用資料夾專屬條件', () => {
@@ -263,10 +273,13 @@ describe('sanitizeSafetyConfig', () => {
     expect(repaired.folder[2].conditions).toEqual(['namePartial'])
   })
 
-  it('上層層數被限制在 0～10', () => {
-    expect(sanitizeSafetyConfig({ parentDepth: 99 }).parentDepth).toBe(10)
-    expect(sanitizeSafetyConfig({ parentDepth: -3 }).parentDepth).toBe(0)
-    expect(sanitizeSafetyConfig({}).parentDepth).toBe(1)
+  it('下層層數被限制在 0～10，檔案預設不限、資料夾預設 1', () => {
+    expect(sanitizeSafetyConfig({ subDepthFolder: 99 }).subDepthFolder).toBe(10)
+    expect(sanitizeSafetyConfig({ subDepthFolder: -3 }).subDepthFolder).toBe(0)
+    expect(sanitizeSafetyConfig({}).subDepthFolder).toBe(1)
+    expect(sanitizeSafetyConfig({}).subDepthFile).toBe(0)
+    expect(subDepthFor(sanitizeSafetyConfig({}), 'file')).toBe(0)
+    expect(subDepthFor(sanitizeSafetyConfig({}), 'folder')).toBe(1)
   })
 
   it('條件一／條件二的選擇被夾在合法值', () => {

@@ -51,7 +51,7 @@ import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { ExtraContentDialog } from './ExtraContentDialog'
 import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
-import { classifyGroup, contentModeForTier, type SafetyTier } from '../../../shared/safety'
+import { classifyGroup, contentModeForTier, subDepthFor, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -145,7 +145,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const includeFolders = compareTarget === 'folder'
   const sameFolderName = true
   const [includeHidden, setIncludeHidden] = useState(false)
-  const [maxDepth, setMaxDepth] = useState<number | null>(null)
+  /** 下層資料夾層數：只保留目標區此層數內的項目；0 表示不分層 */
+  const subDepth = subDepthFor(safetyConfig, compareTarget)
   /** 比對深度由條件二選中的組推導：SHA→完整、指紋→64KB、都没有→只比名稱 */
   const contentMode = useMemo(
     () => contentModeForTier(safetyConfig, compareTarget, safetyConfig.lastTier ?? 1),
@@ -525,9 +526,10 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         includeHidden,
         includeFiles,
         includeFolders,
-        maxDepth,
+        maxDepth: null,
         sameFolderName,
-        contentMode
+        contentMode,
+        subDepth
       })
       jobRef.current = jobId
       if (pendingCancelRef.current) {
@@ -725,17 +727,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         <div className="setup-label">{t('compareOptionsLabel')}</div>
         <div className="compare-options">
           <label><input type="checkbox" checked={includeHidden} onChange={(event) => setIncludeHidden(event.target.checked)} />{t('compareIncludeHidden')}</label>
-          <select
-            className="compact-select"
-            value={maxDepth === null ? 'all' : String(maxDepth)}
-            onChange={(event) => setMaxDepth(event.target.value === 'all' ? null : Number(event.target.value))}
-            aria-label={t('compareDepth')}
-          >
-            <option value="all">{t('compareDepthAll')}</option>
-            <option value="0">{t('compareDepthCurrent')}</option>
-            <option value="2">{t('compareDepth2')}</option>
-            <option value="3">{t('compareDepth3')}</option>
-          </select>
           <span className="toolbar-spacer" />
           <span className="badge gray">{t('compareScopeCount', { count: scopePaths.length })}</span>
           {status === 'running' ? (

@@ -223,6 +223,8 @@ export interface CompareRequest {
   hashContent?: boolean
   /** 比對深度；提供時優先於 hashContent */
   contentMode?: CompareContentMode
+  /** 下層資料夾層數：只保留目標區此層數內的項目；0 或未提供表示不限 */
+  subDepth?: number
 }
 
 export interface QuickCleanRequest {
@@ -235,6 +237,8 @@ export interface QuickCleanRequest {
   includeFiles?: boolean
   /** 條件一：只比對資料夾（含其子資料夾與檔案）；預設 true */
   includeFolders?: boolean
+  /** 下層資料夾層數：只保留此層數內的項目；0 或未提供表示不限 */
+  subDepth?: number
   exclusions: string[]
 }
 
@@ -370,6 +374,8 @@ export interface CompareItem {
   isDirectory: boolean
   /** 該項目屬於來源側或目標側 */
   side: 'source' | 'target'
+  /** 從比對根目錄往下、不包含自己名稱的資料夾名稱序列 */
+  relParents?: string[]
   members: CompareMember[]
   /** 受保護項目：參與比對但不入結果清單 */
   protected?: boolean

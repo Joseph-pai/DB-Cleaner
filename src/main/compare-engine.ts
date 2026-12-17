@@ -42,6 +42,8 @@ interface Candidate {
   ino: number
   /** 該項目屬於來源側或目標側 */
   side: 'source' | 'target'
+  /** 從比對根目錄往下、不包含自己名稱的資料夾名稱序列 */
+  relParents: string[]
   /** 同一實體項目的重複出現（硬連結或多重來源） */
   duplicate?: boolean
   /** 使用者設定為保護：參與比對，但不列入結果清單 */
@@ -276,8 +278,13 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const requireCrossSide = targetRoots.length > 0
   const hasBothSides = (items: readonly { side: 'source' | 'target' }[]): boolean =>
     items.some((item) => item.side === 'source') && items.some((item) => item.side === 'target')
-  /** 結果顯示所有可見的來源與目標項目；只有受保護項目隱藏，留作 reference */
-  const visibleItem = (item: { protected?: boolean }): boolean => !item.protected
+  /** 下層資料夾層數：只保留此層數內的項目；0 表示不限 */
+  const subDepth = Math.max(0, Math.round(options.subDepth ?? 0))
+  const withinDepth = (item: { relParents?: string[] }): boolean =>
+    subDepth === 0 || (item.relParents?.length ?? 0) + 1 <= subDepth
+  /** 結果只列可清理的目標項目；來源、受保護與超出層數的項目僅作為保留基準，不列入清單 */
+  const visibleItem = (item: { side: 'source' | 'target'; protected?: boolean; relParents?: string[] }): boolean =>
+    !item.protected && withinDepth(item) && (!requireCrossSide || item.side === 'target')
   const includeHidden = options.includeHidden ?? false
   const includeFiles = options.includeFiles ?? true
   const includeFolders = options.includeFolders ?? true
@@ -327,7 +334,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
   const candidate = async (
     path: string,
     directory: boolean,
-    side: 'source' | 'target'
+    side: 'source' | 'target',
+    relParents: string[]
   ): Promise<Candidate | null> => {
     const info = await stat(path)
     if (directory ? !info.isDirectory() : !info.isFile() || info.size === 0) return null
@@ -348,6 +356,7 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       mtime: info.mtimeMs,
       ino: info.ino,
       side,
+      relParents,
       duplicate,
       protected: protectedRoot !== null
     }
@@ -410,7 +419,8 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
       directory: string,
       depth: number,
       side: 'source' | 'target',
-      foreign: Set<string>
+      foreign: Set<string>,
+      relParents: string[]
     ): Promise<void> => {
       checkCancel()
       let dirents
@@ -431,10 +441,10 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         try {
           if (dirent.isDirectory()) {
             if (maxDepth !== null && depth >= maxDepth) return null
-            return { path, directory: true as const, item: await candidate(path, true, side) }
+            return { path, directory: true as const, item: await candidate(path, true, side, relParents) }
           }
           if (!dirent.isFile()) return null
-          return { path, directory: false as const, item: await candidate(path, false, side) }
+          return { path, directory: false as const, item: await candidate(path, false, side, relParents) }
         } catch (error) {
           dirtyDirs.push(directory)
           skip(path, error)
@@ -453,7 +463,9 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         if (!entry.item.duplicate) files.push(entry.item)
         if (includeFolders) folderPool.push(entry.item)
       }
-      for (const path of subdirs) await walk(path, depth + 1, side, foreign)
+      for (const path of subdirs) {
+        await walk(path, depth + 1, side, foreign, [...relParents, basename(path)])
+      }
       report(directory)
     }
 
@@ -465,11 +477,11 @@ export async function compareRoots(sources: string[], options: CompareOptions = 
         try {
           const info = await stat(root)
           if (info.isDirectory()) {
-            const item = await candidate(root, true, side)
+            const item = await candidate(root, true, side, [])
             if (item && !item.duplicate) folders.push({ ...item, isDirectory: true })
-            await walk(root, 0, side, foreignRootsForSide(root))
+            await walk(root, 0, side, foreignRootsForSide(root), [])
           } else if (info.isFile()) {
-            const item = await candidate(root, false, side)
+            const item = await candidate(root, false, side, [])
             if (item) {
               fileRoots.push(item)
               if (!item.duplicate) files.push(item)

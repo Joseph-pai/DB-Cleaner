@@ -733,7 +733,8 @@ export function registerIpc(): void {
               : null,
         sameFolderName: request.sameFolderName !== false,
         hashContent: request.hashContent !== false,
-        contentMode: request.contentMode
+        contentMode: request.contentMode,
+        subDepth: Number.isFinite(request.subDepth) ? Number(request.subDepth) : 0
       },
       join(app.getPath('userData'), 'hash-cache.json')
     )
@@ -782,7 +783,8 @@ export function registerIpc(): void {
         maxDepth: null,
         sameFolderName: true,
         hashContent: Boolean(request.hashContent),
-        contentMode: request.contentMode
+        contentMode: request.contentMode,
+        subDepth: Number.isFinite(request.subDepth) ? Number(request.subDepth) : 0
       },
       join(app.getPath('userData'), 'hash-cache.json')
     )

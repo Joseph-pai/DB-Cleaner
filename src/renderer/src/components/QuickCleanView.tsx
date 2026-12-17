@@ -37,7 +37,7 @@ import { QuickFolderDifferenceDialog } from './QuickFolderDifferenceDialog'
 import { ResultTree } from './ResultTree'
 import { ScanIssueDialog, type ScanIssue } from './ScanIssueDialog'
 import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
-import { classifyGroup, contentModeForTier, type SafetyTier } from '../../../shared/safety'
+import { classifyGroup, contentModeForTier, subDepthFor, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
   scan: 'comparePhaseScan',
@@ -302,6 +302,7 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
         contentMode,
         includeFiles: compareTarget === 'file',
         includeFolders: compareTarget === 'folder',
+        subDepth: subDepthFor(settings.safety, compareTarget),
         exclusions: useDefaultExclusions ? DEFAULT_EXCLUSIONS : []
       })
       jobRef.current = jobId
