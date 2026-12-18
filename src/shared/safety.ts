@@ -123,16 +123,16 @@ export function subDepthFor(config: SafetyConfig, target: 'file' | 'folder'): nu
 }
 
 export const DEFAULT_SAFETY_CONFIG: SafetyConfig = {
-  // 第一組：絕對安全（SHA-256 相同＋名稱完全相同）
+  // 第一組：安全比對（名稱完全相同＋內容相同/較小較舊或檔案數較少，且排除不同專案／版本目錄）
   // 第二組：日期較舊但其他相同（指紋＋名稱＋大小＋數量一致；下層名稱不設限）
   // 第三組：模糊比對（名稱相同＋下層名稱部分相同＋資料夾檔案數量較少）
   file: [
-    { enabled: true, conditions: ['shaEqual', 'nameExact'] },
+    { enabled: true, conditions: ['shaEqual', 'nameExact', 'fileSmaller', 'dateOlder'] },
     { enabled: true, conditions: ['quickEqual', 'nameExact', 'fileSizeEqual', 'dateOlder'] },
     { enabled: false, conditions: ['nameExact', 'subPartial'] }
   ],
   folder: [
-    { enabled: true, conditions: ['shaEqual', 'nameExact'] },
+    { enabled: true, conditions: ['shaEqual', 'nameExact', 'countFewer', 'dateOlder'] },
     { enabled: true, conditions: ['quickEqual', 'nameExact', 'countEqual', 'folderSizeEqual', 'dateOlder'] },
     { enabled: false, conditions: ['nameExact', 'subPartial', 'countFewer'] }
   ],
@@ -215,8 +215,39 @@ function gatesFor(target: 'file' | 'folder', rule: TierRule): ConditionKey[] {
   return rule.conditions.filter((key) => conditionDef(target, key)?.role === 'gate')
 }
 
+const PROJECT_SUBDIR_MARKERS = new Set(['src', 'main', 'renderer', 'preload', 'shared', 'lib', 'app', 'tests', 'test', 'dist', 'build', 'out'])
+const VERSION_SUFFIX_RE = /(?:^|[\s_-])v?\d+(?:\.\d+)*$/i
+
+/**
+ * 檢查群組內項目是否位於不同的專案或版本目錄下（例如 DB-Cleaner/src/main 與 DB-Cleaner v2/src/main 或 TSBS v2/src/main）。
+ * 若屬於不同專案／版本脈絡，則不應自動建議刪除。
+ */
+export function hasConflictingProjectContext(group: CompareGroup): boolean {
+  if (group.items.length < 2) return false
+  const projectRoots = new Set<string>()
+  for (const item of group.items) {
+    const parts = item.path.split(/[\\/]/).filter(Boolean)
+    if (parts.length < 3) continue
+    // 尋找專案內常見子目錄（如 src/main），取其上一層作為專案根目錄名稱
+    const markerIndex = parts.findIndex((seg, idx) => idx > 0 && idx < parts.length - 1 && PROJECT_SUBDIR_MARKERS.has(seg.toLowerCase()))
+    if (markerIndex > 0) {
+      projectRoots.add(parts[markerIndex - 1].toLowerCase())
+      continue
+    }
+    // 若上層資料夾帶有版本號後綴（如 "DB-Cleaner v2"），也視為獨立版本脈絡
+    const parent = parts[parts.length - 2]
+    if (VERSION_SUFFIX_RE.test(parent)) {
+      projectRoots.add(parent.toLowerCase())
+    }
+  }
+  return projectRoots.size > 1
+}
+
 /** 依使用者配置判定群組落在哪一組；第三組為保底 */
 export function classifyGroup(group: CompareGroup, config: SafetyConfig = DEFAULT_SAFETY_CONFIG): TierVerdict {
+  if (hasConflictingProjectContext(group)) {
+    return { tier: 3, unsafe: true, matched: [] }
+  }
   const target = group.kind
   const rules = config[target] ?? []
   const facts = groupFacts(group)
