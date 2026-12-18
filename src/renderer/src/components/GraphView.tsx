@@ -81,7 +81,7 @@ function toVisNode(
       highlight: { background: base.bg, border: '#f59e0b' }
     },
     font: {
-      color: spec.kind === 'group' ? '#ffffff' : '#1f2937',
+      color: '#1e293b',
       size: spec.kind === 'group' ? 12 : 10,
       face: 'system-ui, -apple-system, sans-serif'
     },
@@ -108,6 +108,8 @@ export function GraphView({
   const edgesRef = useRef<DataSet<Record<string, unknown>> | null>(null)
   const warnedRef = useRef(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [expandedChildren, setExpandedChildren] = useState<Record<string, { name: string; path: string; isDirectory: boolean }[]>>({})
   const [search, setSearch] = useState('')
   const [diffGroupId, setDiffGroupId] = useState<string | null>(null)
 
@@ -184,7 +186,50 @@ export function GraphView({
     )
     networkRef.current = network
     network.on('click', (params: { nodes: string[] }) => {
-      setSelectedId(params.nodes.length > 0 ? params.nodes[0] : null)
+      if (params.nodes.length === 0) {
+        setSelectedId(null)
+        return
+      }
+      const clickedId = params.nodes[0]
+      setSelectedId(clickedId)
+      setSelectedIds((prev) =>
+        prev.includes(clickedId) ? prev.filter((id) => id !== clickedId) : [...prev, clickedId]
+      )
+      const nodesData = nodesRef.current
+      const edgesData = edgesRef.current
+      const clickedNode = nodesData?.get(clickedId) as { path?: string; isDir?: boolean } | null
+      const spec = specs.nodes.find((n) => n.id === clickedId)
+      const targetPath = spec?.kind === 'folder' ? spec.path : clickedNode?.isDir ? clickedNode.path : null
+      if (targetPath && !expandedChildren[targetPath]) {
+        void window.api.readDir(targetPath).then((res) => {
+          const entries = res.entries
+          setExpandedChildren((prev) => ({ ...prev, [targetPath]: entries }))
+          if (!nodesData || !edgesData) return
+          for (const entry of entries.slice(0, 40)) {
+            const childId = `child:${entry.path}`
+            if (!nodesData.get(childId)) {
+              nodesData.add({
+                id: childId,
+                label: shortLabel(entry.name, 16),
+                title: entry.path,
+                path: entry.path,
+                isDir: entry.isDirectory,
+                shape: entry.isDirectory ? 'box' : 'dot',
+                size: entry.isDirectory ? 11 : 7,
+                color: {
+                  background: entry.isDirectory ? '#fee2e2' : '#f1f5f9',
+                  border: entry.isDirectory ? '#ef4444' : '#64748b'
+                },
+                font: { color: '#1e293b', size: 10 }
+              })
+            }
+            const edgeId = `edge:${clickedId}->${childId}`
+            if (!edgesData.get(edgeId)) {
+              edgesData.add({ id: edgeId, from: clickedId, to: childId, color: { color: '#cbd5e1' } })
+            }
+          }
+        }).catch(() => undefined)
+      }
     })
     network.on('doubleClick', (params: { nodes: string[] }) => {
       if (params.nodes.length > 0) network.focus(params.nodes[0], { scale: 1.4, animation: true })
@@ -290,7 +335,51 @@ export function GraphView({
         {matchedIds ? <span className="badge amber">{t('graphMatchCount', { count: matchedIds.size })}</span> : null}
         {specs.truncated ? <span className="badge red">{t('graphTruncated')}</span> : null}
         <span className="toolbar-spacer" />
-        <span className="graph-hint">{t('graphSelectHint')}</span>
+        {selectedIds.length > 0 ? (
+          <div className="graph-multi-actions" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <span className="badge blue">{`已選 ${selectedIds.length} 項`}</span>
+            <button className="btn small" onClick={() => { setSelectedIds([]); setSelectedId(null) }}>取消勾選</button>
+            <button
+              className="btn small"
+              onClick={() => {
+                for (const id of selectedIds) {
+                  const spec = specs.nodes.find((n) => n.id === id)
+                  const group = spec ? groupById.get(spec.groupId) : undefined
+                  const item = group?.items.find((entry) => entry.path === spec?.path)
+                  if (group && item) onSetKeep?.(group, item)
+                }
+              }}
+            >
+              設為保留
+            </button>
+            {onAnalyzeFolder ? (
+              <button
+                className="btn small"
+                onClick={() => {
+                  const first = specs.nodes.find((n) => selectedIds.includes(n.id))
+                  if (first) handleAnalyze(first.groupId)
+                }}
+              >
+                深度比對
+              </button>
+            ) : null}
+            <button
+              className="btn small"
+              onClick={() => {
+                for (const id of selectedIds) {
+                  const spec = specs.nodes.find((n) => n.id === id)
+                  const group = spec ? groupById.get(spec.groupId) : undefined
+                  const item = group?.items.find((entry) => entry.path === spec?.path)
+                  if (group && item) onToggleItem(group, item, true)
+                }
+              }}
+            >
+              移動／刪除勾選
+            </button>
+          </div>
+        ) : (
+          <span className="graph-hint">{t('graphSelectHint')}</span>
+        )}
       </div>
       <div className="graph-body">
         <div className="graph-canvas" ref={containerRef} />

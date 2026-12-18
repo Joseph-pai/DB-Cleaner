@@ -52,7 +52,7 @@ import type { AppSettings } from '../shared/settings'
 import { buildRestoreCandidates } from './restore-center'
 import { buildHistoryCsv, restorableEntry } from '../shared/history'
 import { restoreConflictAction } from '../shared/restore'
-import { isPathWithin, removeNestedPaths } from './path-guard'
+import { isPathWithin, normalizePath, removeNestedPaths } from './path-guard'
 import { verifyOperationGuard } from './operation-guard'
 import { cancelAllCompares, cancelCompare, startCompare, verifyCompareTargets } from './compare-manager'
 import { cancelAllQuickCleans, cancelQuickClean, startQuickClean } from './quick-clean-manager'
@@ -127,6 +127,29 @@ async function deviceForPath(target: string) {
   return devices
     .filter((device) => isPathWithin(device.path, target))
     .sort((a, b) => b.path.length - a.path.length)[0]
+}
+
+/** 刪除資料夾時，若內部含有使用者設定的系統保護檔案，只展開刪除未受保護的子項目 */
+async function expandDeletingPaths(paths: string[], protectedPaths: string[]): Promise<string[]> {
+  const expanded: string[] = []
+  const walk = async (target: string): Promise<void> => {
+    const matched = findProtected(target, protectedPaths)
+    if (!matched) {
+      expanded.push(target)
+      return
+    }
+    if (normalizePath(matched) === normalizePath(target)) {
+      throw new Error(`受保護的項目不可刪除：${target}`)
+    }
+    const info = await lstat(target).catch(() => null)
+    if (!info || !info.isDirectory()) return
+    const entries = await readdir(target, { withFileTypes: true }).catch(() => [])
+    for (const entry of entries) {
+      await walk(join(target, entry.name))
+    }
+  }
+  for (const path of paths) await walk(path)
+  return expanded
 }
 
 /** 保護清單內的項目（含其子項目與其上層）不可刪除或移動 */
@@ -561,10 +584,12 @@ export function registerIpc(): void {
       throw new Error('刪除來源不可為空')
     }
     const batchId = randomUUID()
-    const paths = removeNestedPaths(request.paths)
-    for (const path of paths) await ensureMutable(path)
+    const { protectedPaths } = await loadSettings()
+    const rawPaths = removeNestedPaths(request.paths)
+    for (const path of rawPaths) await ensureMutable(path)
+    await verifyOperationGuard(request.guard, rawPaths)
+    const paths = await expandDeletingPaths(rawPaths, protectedPaths)
     await assertNotProtected(paths)
-    await verifyOperationGuard(request.guard, paths)
 
     const results: OperationItemResult[] = []
     const logs: OperationLogEntry[] = []

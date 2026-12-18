@@ -181,6 +181,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   /** 使用者按下驗證後才產生的深度比對結果 */
   const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
   const [previewMembersItem, setPreviewMembersItem] = useState<CompareItem | null>(null)
+  const [memberActions, setMemberActions] = useState<Record<string, 'keep' | 'move' | 'delete'>>({})
   const [verifying, setVerifying] = useState(false)
   /** 同名區塊 / 路徑樹狀 / 圖譜視圖切換；預設路徑樹狀（保持原有行為） */
   const [viewMode, setViewMode] = useState<'group' | 'path' | 'graph'>('path')
@@ -1151,10 +1152,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                         className="badge blue"
                         onClick={(event) => {
                           event.stopPropagation()
+                          setMemberActions({})
                           setPreviewMembersItem(item)
                         }}
                       >
-                        {`相同有 ${item.members.length} 個檔案`}
+                        {`有 ${item.members.length} 個檔案不同`}
                       </button>
                     ) : null}
                     {newer ? <span className="badge red" title={newerTitle}>{t('compareNewerBadge')}</span> : null}
@@ -1287,10 +1289,11 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                       className="badge blue"
                       onClick={(event) => {
                         event.stopPropagation()
+                        setMemberActions({})
                         setPreviewMembersItem(item)
                       }}
                     >
-                      {`相同有 ${item.members.length} 個檔案`}
+                      {`有 ${item.members.length} 個檔案不同`}
                     </button>
                   ) : null}
                 </>
@@ -1413,7 +1416,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         <div className="modal-backdrop" onClick={() => setPreviewMembersItem(null)}>
           <div className="modal-card extra-modal" onClick={(event) => event.stopPropagation()}>
             <div className="modal-heading">
-              <strong>{`相同有 ${previewMembersItem.members.length} 個檔案`}</strong>
+              <strong>{`有 ${previewMembersItem.members.length} 個檔案不同`}</strong>
               <button className="icon-btn" onClick={() => setPreviewMembersItem(null)} aria-label={t('close')}>
                 <Icon name="x" className="sm" />
               </button>
@@ -1421,12 +1424,61 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             <div className="extra-list">
               {previewMembersItem.members.map((member) => {
                 const fullPath = `${previewMembersItem.path.replace(/[\\/]+$/, '')}/${member.relativePath}`
+                const action = memberActions[fullPath]
                 return (
                   <div className="extra-row" key={member.relativePath}>
                     <span title={fullPath}>{fullPath}</span>
+                    <div className="extra-choices">
+                      {(['keep', 'move', 'delete'] as const).map((choice) => (
+                        <label key={choice} className={`extra-choice${action === choice ? ' active' : ''}`}>
+                          <input
+                            type="radio"
+                            name={`member-${member.relativePath}`}
+                            checked={action === choice}
+                            onChange={() =>
+                              setMemberActions((prev) => ({ ...prev, [fullPath]: choice }))
+                            }
+                          />
+                          {choice === 'keep' ? '保留（系統保護）' : choice === 'move' ? '移動' : '刪除'}
+                        </label>
+                      ))}
+                    </div>
                   </div>
                 )
               })}
+            </div>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setPreviewMembersItem(null)}>取消</button>
+              <button
+                className="btn primary"
+                onClick={async () => {
+                  const keepPaths = Object.entries(memberActions).filter(([, v]) => v === 'keep').map(([k]) => k)
+                  const movePaths = Object.entries(memberActions).filter(([, v]) => v === 'move').map(([k]) => k)
+                  const deletePaths = Object.entries(memberActions).filter(([, v]) => v === 'delete').map(([k]) => k)
+                  if (keepPaths.length > 0) {
+                    const current = await window.api.getSettings()
+                    const merged = Array.from(new Set([...(current.protectedPaths ?? []), ...keepPaths]))
+                    await window.api.updateSettings({ protectedPaths: merged })
+                  }
+                  setPreviewMembersItem(null)
+                  const toEntries = (targetPaths: string[]) =>
+                    targetPaths.map((p) => ({
+                      name: p.split(/[\\/]/).pop() ?? p,
+                      path: p,
+                      isDirectory: false,
+                      size: 0,
+                      mtime: Date.now(),
+                      ext: fileExtension(p)
+                    }))
+                  if (deletePaths.length > 0) {
+                    setOperation({ type: 'delete', entries: toEntries(deletePaths) })
+                  } else if (movePaths.length > 0) {
+                    setOperation({ type: 'move', entries: toEntries(movePaths) })
+                  }
+                }}
+              >
+                套用選擇
+              </button>
             </div>
           </div>
         </div>
