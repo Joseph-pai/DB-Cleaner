@@ -21,7 +21,6 @@ import type {
 import { DEFAULT_EXCLUSIONS } from '../../../shared/exclusions'
 import type { TranslationKey } from '../../../shared/i18n'
 import { fileExtension, formatBytes, formatDate, humanPathName } from '../../../shared/format'
-import { isExternalPath } from '../../../shared/device-path'
 import { validateCompareSelection } from '../../../shared/compare-selection'
 import { buildCleanupPlan, hasExtraContent, type ExtraContentAction } from '../../../shared/cleanup-plan'
 import { groupSortTime, sortCompareGroups, type CompareSort } from '../../../shared/compare-sort'
@@ -53,7 +52,7 @@ import { ResultTree } from './ResultTree'
 import { Icon } from './Icon'
 import { OperationDialog, type OperationDialogRequest } from './OperationDialog'
 import { ExtraContentDialog } from './ExtraContentDialog'
-import { TierPanel, TierConfirmDialog, TIER_BADGE_CLASS, tierNameKey } from './TierPanel'
+import { TierPanel, TierConfirmDialog } from './TierPanel'
 import { classifyGroup, contentModeForTier, subDepthFor, type SafetyTier } from '../../../shared/safety'
 
 const phaseKeys: Record<ComparePhase, TranslationKey> = {
@@ -1134,7 +1133,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
               onToggleItem={gbToggleItem}
               onToggleGroup={gbToggleGroup}
               renderItemInfo={(group, item) => {
-                const external = isExternalPath(devices, item.path)
                 const sourceItem = group.items.find((entry) => entry.side === 'source')
                 const targetItem = group.items.find((entry) => entry.side === 'target')
                 const targetNewer = Boolean(sourceItem && targetItem && targetItem.mtime > sourceItem.mtime + 1000)
@@ -1257,7 +1255,6 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             onToggleLeaves={toggleLeaves}
             renderLeafInfo={(leaf) => {
               const { group, item, index } = leaf.item
-              const external = isExternalPath(devices, item.path)
               const sourceItem = group.items.find((entry) => entry.side === 'source')
               const targetItem = group.items.find((entry) => entry.side === 'target')
               const targetNewer = Boolean(sourceItem && targetItem && targetItem.mtime > sourceItem.mtime + 1000)
