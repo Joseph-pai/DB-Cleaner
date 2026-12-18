@@ -219,28 +219,35 @@ const PROJECT_SUBDIR_MARKERS = new Set(['src', 'main', 'renderer', 'preload', 's
 const VERSION_SUFFIX_RE = /(?:^|[\s_-])v?\d+(?:\.\d+)*$/i
 
 /**
- * 檢查群組內項目是否位於不同的專案或版本目錄下（例如 DB-Cleaner/src/main 與 DB-Cleaner v2/src/main 或 TSBS v2/src/main）。
+ * 檢查群組內項目是否位於不同的專案或版本目錄下（例如 stock-pro-main副本2/_backups 與 tsbs-v2拷貝2/_backups，
+ * 或 DB-Cleaner/src/main 與 DB-Cleaner v2/src/main）。
  * 若屬於不同專案／版本脈絡，則不應自動建議刪除。
  */
 export function hasConflictingProjectContext(group: CompareGroup): boolean {
   if (group.items.length < 2) return false
   const projectRoots = new Set<string>()
+  const parentBases = new Set<string>()
   for (const item of group.items) {
     const parts = item.path.split(/[\\/]/).filter(Boolean)
-    if (parts.length < 3) continue
-    // 尋找專案內常見子目錄（如 src/main），取其上一層作為專案根目錄名稱
-    const markerIndex = parts.findIndex((seg, idx) => idx > 0 && idx < parts.length - 1 && PROJECT_SUBDIR_MARKERS.has(seg.toLowerCase()))
-    if (markerIndex > 0) {
-      projectRoots.add(parts[markerIndex - 1].toLowerCase())
-      continue
-    }
-    // 若上層資料夾帶有版本號後綴（如 "DB-Cleaner v2"），也視為獨立版本脈絡
+    if (parts.length < 2) continue
     const parent = parts[parts.length - 2]
-    if (VERSION_SUFFIX_RE.test(parent)) {
-      projectRoots.add(parent.toLowerCase())
+    const looksLikeAppOrVersion = /[-_]|v?\d+(?:\.\d+)*$|副本|拷貝|拷贝|copy/i.test(parent)
+    if (looksLikeAppOrVersion) {
+      parentBases.add(normalizeName(parent).replace(VERSION_SUFFIX_RE, '').trim())
+    }
+
+    if (parts.length >= 3) {
+      const markerIndex = parts.findIndex((seg, idx) => idx > 0 && idx < parts.length - 1 && PROJECT_SUBDIR_MARKERS.has(seg.toLowerCase()))
+      if (markerIndex > 0) {
+        projectRoots.add(parts[markerIndex - 1].toLowerCase())
+        continue
+      }
+      if (VERSION_SUFFIX_RE.test(parent)) {
+        projectRoots.add(parent.toLowerCase())
+      }
     }
   }
-  return projectRoots.size > 1
+  return projectRoots.size > 1 || parentBases.size > 1
 }
 
 /** 依使用者配置判定群組落在哪一組；第三組為保底 */

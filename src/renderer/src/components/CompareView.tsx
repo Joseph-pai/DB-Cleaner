@@ -181,6 +181,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
   const [resultsOpen, setResultsOpen] = useState(false)
   /** 使用者按下驗證後才產生的深度比對結果 */
   const [verified, setVerified] = useState<Record<string, { identical: boolean; message?: string }>>({})
+  const [previewMembersItem, setPreviewMembersItem] = useState<CompareItem | null>(null)
   const [verifying, setVerifying] = useState(false)
   /** 同名區塊 / 路徑樹狀 / 圖譜視圖切換；預設路徑樹狀（保持原有行為） */
   const [viewMode, setViewMode] = useState<'group' | 'path' | 'graph'>('path')
@@ -316,15 +317,21 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
     const filtered = groups
       .map((group, index) => ({ group, index }))
       .filter(({ group }) => {
+        if (safetyConfig.lastTier === 1 && tierOf[group.id] !== 1) return false
         if (groupKind !== 'all' && group.kind !== groupKind) return false
         // 結果清單只保留目標項目，來源參考檔不會出現，因此僅在無目標範圍時才用參考檔過濾
         if (scanReference && (result?.targetRoots.length ?? 0) === 0 && !group.items.some((item) => item.path === scanReference)) return false
-        if (typeFilter !== 'all' && group.kind === 'file') {
-          const name = group.items[0].name
-          const matched = typeFilter.startsWith('ext:')
-            ? matchesExtension(name, false, typeFilter.slice(4))
-            : matchesKind(name, false, typeFilter as FileKind)
-          if (!matched) return false
+        if (typeFilter !== 'all') {
+          const matchName = (name: string) =>
+            typeFilter.startsWith('ext:')
+              ? matchesExtension(name, false, typeFilter.slice(4))
+              : matchesKind(name, false, typeFilter as FileKind)
+          if (group.kind === 'file') {
+            if (!matchName(group.items[0].name)) return false
+          } else {
+            const hasMatchingMember = group.items.some((item) => item.members.some((m) => matchName(m.relativePath)))
+            if (!hasMatchingMember) return false
+          }
         }
         if (keyword && !group.items.some((item) => item.name.toLowerCase().includes(keyword) || item.path.toLowerCase().includes(keyword))) {
           return false
@@ -332,7 +339,7 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
         return true
       })
     return sortCompareGroups(filtered, resultSort)
-  }, [groups, groupKind, typeFilter, groupSearch, scanReference, resultSort, result])
+  }, [groups, groupKind, typeFilter, groupSearch, scanReference, resultSort, result, safetyConfig.lastTier, tierOf])
 
   /** 每個群組在完整結果中的序號，供樹狀列顯示群組標籤 */
   const groupIndex = useMemo(() => new Map(groups.map((group, index) => [group.id, index])), [groups])
@@ -1140,15 +1147,18 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                     : ''
                 return (
                   <>
-                    <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
-                      {t(tierNameKey(tierOf[group.id] ?? 3))}
-                    </span>
-                    <span className={`badge ${item.side === 'source' ? 'blue' : 'green'}`}>
-                      {item.side === 'source' ? t('compareSource') : t('compareTarget')}
-                    </span>
-                    <span className={`badge ${external ? 'amber' : 'gray'}`}>
-                      {external ? t('external') : t('local')}
-                    </span>
+                    {item.isDirectory && item.members.length > 0 ? (
+                      <button
+                        type="button"
+                        className="badge blue"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setPreviewMembersItem(item)
+                        }}
+                      >
+                        {`相同有 ${item.members.length} 個檔案`}
+                      </button>
+                    ) : null}
                     {newer ? <span className="badge red" title={newerTitle}>{t('compareNewerBadge')}</span> : null}
                     {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
                       <span
@@ -1260,17 +1270,8 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                   : ''
               return (
                 <>
-                  <span className={`badge ${TIER_BADGE_CLASS[tierOf[group.id] ?? 3]}`} title={t('safetyTitle')}>
-                    {t(tierNameKey(tierOf[group.id] ?? 3))}
-                  </span>
                   <span className="badge gray">{t('compareGroupTitle', { index: index + 1 })}</span>
                   <span className="badge gray">{t('compareCopies', { count: group.items.length })}</span>
-                  <span className={`badge ${item.side === 'source' ? 'blue' : 'green'}`}>
-                    {item.side === 'source' ? t('compareSource') : t('compareTarget')}
-                  </span>
-                  <span className={`badge ${external ? 'amber' : 'gray'}`}>
-                    {external ? t('external') : t('local')}
-                  </span>
                   {newer ? <span className="badge red" title={newerTitle}>{t('compareNewerBadge')}</span> : null}
                   {item.isDirectory && (item.ignoredFiles ?? 0) > 0 ? (
                     <span
@@ -1284,14 +1285,17 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
                     </span>
                   ) : null}
                   {item.isDirectory && item.members.length > 0 ? (
-                    <span
-                      className="badge gray"
-                      title={item.members.slice(0, 100).map((member) => member.relativePath).join('\n')}
+                    <button
+                      type="button"
+                      className="badge blue"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setPreviewMembersItem(item)
+                      }}
                     >
-                      {t('compareMemberCount', { count: item.members.length })}
-                    </span>
+                      {`相同有 ${item.members.length} 個檔案`}
+                    </button>
                   ) : null}
-                  <span className="result-tree-date">{formatDate(item.mtime)}・{formatBytes(item.size)}</span>
                 </>
               )
             }}
@@ -1407,6 +1411,28 @@ export function CompareView({ hidden = false }: { hidden?: boolean }): ReactElem
             void reloadDir()
           }}
         />
+      ) : null}
+      {previewMembersItem ? (
+        <div className="modal-backdrop" onClick={() => setPreviewMembersItem(null)}>
+          <div className="modal-card extra-modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-heading">
+              <strong>{`相同有 ${previewMembersItem.members.length} 個檔案`}</strong>
+              <button className="icon-btn" onClick={() => setPreviewMembersItem(null)} aria-label={t('close')}>
+                <Icon name="x" className="sm" />
+              </button>
+            </div>
+            <div className="extra-list">
+              {previewMembersItem.members.map((member) => {
+                const fullPath = `${previewMembersItem.path.replace(/[\\/]+$/, '')}/${member.relativePath}`
+                return (
+                  <div className="extra-row" key={member.relativePath}>
+                    <span title={fullPath}>{fullPath}</span>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        </div>
       ) : null}
     </section>
   )
