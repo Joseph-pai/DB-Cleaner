@@ -184,13 +184,14 @@ function sameValue<T>(values: T[]): boolean {
 export function groupFacts(group: CompareGroup): Facts {
   const facts = emptyFacts()
   const names = group.items.map((item) => item.name)
+  const isSingleRef = group.items.length === 1
   facts.nameExact = !group.nameDiffers
-  facts.namePartial = sameValue(names.map(normalizeName))
+  facts.namePartial = isSingleRef ? !group.nameDiffers : sameValue(names.map(normalizeName))
   const subPaths = group.items.map((item) => item.relParents ?? [])
-  facts.subExact = sameValue(subPaths.map((items) => items.join('\u0000')))
-  facts.subPartial = sameValue(subPaths.map((items) => items.map(normalizeName).join('\u0000')))
-  facts.dateEqual = sameValue(group.items.map((item) => Math.floor(item.mtime / 1000)))
-  facts.fileSizeEqual = sameValue(group.items.map((item) => item.size))
+  facts.subExact = isSingleRef ? true : sameValue(subPaths.map((items) => items.join('\u0000')))
+  facts.subPartial = isSingleRef ? true : sameValue(subPaths.map((items) => items.map(normalizeName).join('\u0000')))
+  facts.dateEqual = isSingleRef ? true : sameValue(group.items.map((item) => Math.floor(item.mtime / 1000)))
+  facts.fileSizeEqual = isSingleRef ? true : sameValue(group.items.map((item) => item.size))
   const kind = group.hashKind ?? 'name'
   facts.quickEqual = kind !== 'name'
   facts.shaEqual = kind === 'sha'

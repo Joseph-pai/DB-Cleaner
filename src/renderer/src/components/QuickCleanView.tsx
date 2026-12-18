@@ -203,7 +203,13 @@ export function QuickCleanView({ hidden = false }: { hidden?: boolean }): ReactE
     for (const group of groups) map[group.id] = classifyGroup(group, settings.safety).tier
     return map
   }, [groups, settings.safety])
-  const visibleGroups = useMemo(() => filterQuickCleanGroups(groups, kindFilter), [groups, kindFilter])
+  const visibleGroups = useMemo(() => {
+    const base = filterQuickCleanGroups(groups, kindFilter)
+    if (settings.safety.lastTier === 1) {
+      return base.filter((group) => tierOf[group.id] === 1)
+    }
+    return base
+  }, [groups, kindFilter, settings.safety.lastTier, tierOf])
   /**
    * 每組真正拿來當保留份的路徑：
    * - 手動指定的 keeps 優先；
